@@ -1,0 +1,1 @@
+# Coordinates the parent UAV and assigns missions to child drones.
