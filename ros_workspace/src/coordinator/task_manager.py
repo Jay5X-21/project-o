@@ -1,0 +1,1 @@
+# Tracks available tasks, their assignments, and completion status.

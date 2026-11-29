@@ -1,0 +1,1 @@
+# Captures and supplies camera images to the vision and localization modules.
