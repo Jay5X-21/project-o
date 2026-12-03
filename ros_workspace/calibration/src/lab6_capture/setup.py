@@ -14,12 +14,11 @@ setup(
     zip_safe=True,
     maintainer='kushtimusPrime',
     maintainer_email='kushtimusprime@gmail.com',
-    description='Lab 6 nodes: hold-to-drive teleop and image + pose capture.',
+    description='Lab 6 nodes: hold-to-drive teleop and image capture.',
     license='TODO: License declaration',
     entry_points={
         'console_scripts': [
-            'hold_teleop = lab6_capture.hold_teleop:main',
-            'capture_pose = lab6_capture.capture_pose:main',
+            'capture_images = lab6_capture.capture_pose:main',
         ],
     },
 )
