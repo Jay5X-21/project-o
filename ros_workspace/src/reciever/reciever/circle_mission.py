@@ -21,7 +21,7 @@ MISSION_MODE = 'circle'
 
 CUBE_X = 0.0
 CUBE_Y = 0.0
-BOTTOM_ALTITUDE = 1.5
+BOTTOM_ALTITUDE = 0.5
 CUBE_SIDE = 1.0
 
 TAKEOFF_WAIT = 6.0
@@ -30,11 +30,10 @@ PUBLISH_RATE = 10.0
 
 CIRCLE_CENTER_X = 0.0
 CIRCLE_CENTER_Y = 0.0
-CIRCLE_RADIUS = 1.5
-CIRCLE_ALTITUDE = 1.5
+CIRCLE_RADIUS = 0.2
+CIRCLE_ALTITUDE = 0.5
 CIRCLE_PERIOD = 18.0
 CIRCLE_DIRECTION = 1.0  # +1 = CCW, -1 = CW
-CIRCLE_APPROACH_TIME = 4.0  # seconds to fly from takeoff spot to orbit start
 
 
 class CubeMission(Node):
@@ -125,24 +124,7 @@ class CubeMission(Node):
             rclpy.spin_once(self, timeout_sec=0.05)
             time.sleep(1.0 / PUBLISH_RATE)
 
-    def circle_point(self, theta):
-        x = CIRCLE_CENTER_X + CIRCLE_RADIUS * math.cos(theta)
-        y = CIRCLE_CENTER_Y + CIRCLE_RADIUS * math.sin(theta)
-        z = CIRCLE_ALTITUDE
-        # Face along the direction of travel.
-        yaw = theta + CIRCLE_DIRECTION * math.pi / 2.0
-        return x, y, z, yaw
-
     def run_circle_mission(self):
-        if self.state != 'mission':
-            self.get_logger().error(f'Drone left mission state: {self.state}')
-            return
-
-        # Fly to the orbit's start point and settle there before orbiting.
-        self.get_logger().info('Moving to orbit start')
-        x, y, z, yaw = self.circle_point(0.0)
-        self.hold_position(x, y, z, CIRCLE_APPROACH_TIME, yaw)
-
         self.get_logger().info(
             'Starting circular orbit: radius=%.2f m, alt=%.2f m, period=%.2f s'
             % (CIRCLE_RADIUS, CIRCLE_ALTITUDE, CIRCLE_PERIOD)
@@ -158,7 +140,10 @@ class CubeMission(Node):
 
             elapsed = time.monotonic() - orbit_start
             theta = CIRCLE_DIRECTION * (2.0 * math.pi * elapsed / CIRCLE_PERIOD)
-            x, y, z, yaw = self.circle_point(theta)
+            x = CIRCLE_CENTER_X + CIRCLE_RADIUS * math.cos(theta)
+            y = CIRCLE_CENTER_Y + CIRCLE_RADIUS * math.sin(theta)
+            z = CIRCLE_ALTITUDE
+            yaw = theta + math.pi / 2.0
 
             self.send_position(x, y, z, yaw)
             rclpy.spin_once(self, timeout_sec=0.05)
@@ -215,13 +200,6 @@ class CubeMission(Node):
             return
 
         self.send_command('COMMAND_MISSION_START')
-
-        # Spin while the firmware takes off. Spinning also receives the
-        # 'mission' state, which the mission loops check before flying.
-        self.get_logger().info('Taking off...')
-        start = time.monotonic()
-        while rclpy.ok() and time.monotonic() - start < TAKEOFF_WAIT:
-            rclpy.spin_once(self, timeout_sec=0.1)
 
         if MISSION_MODE == 'circle':
             self.run_circle_mission()
