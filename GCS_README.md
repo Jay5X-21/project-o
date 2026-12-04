@@ -1,0 +1,1 @@
+os2 launch opossum_gcs gcs.launch.py, then publish to /gcs/mission/start. 
