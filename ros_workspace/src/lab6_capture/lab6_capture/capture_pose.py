@@ -13,7 +13,9 @@ from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 
 from cv_bridge import CvBridge
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
+
+from lab6_capture.hold_teleop import read_key
 
 HELP = """
 Press SPACE (or c) to save a picture.
@@ -50,7 +52,8 @@ class CaptureImages(Node):
         self.latest_image = None
         self.latest_image_arrival = 0.0
 
-        self.create_subscription(Image, self.image_topic, self.on_image, 10)
+        msg_type = CompressedImage
+        self.create_subscription(msg_type, self.image_topic, self.on_image, 10)
 
         self.output_dir = os.path.join(
             self.output_dir,
@@ -87,7 +90,7 @@ class CaptureImages(Node):
                 f'last image is {age:.1f} s old, did the camera stop?')
 
         try:
-            frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
+            frame = self.bridge.compressed_imgmsg_to_cv2(msg, desired_encoding='bgr8')
         except Exception as ex:
             self.get_logger().error(
                 f'couldn\'t convert the {msg.encoding} image: {ex}')
