@@ -17,9 +17,12 @@ Stamps use the GCS clock at receive time: the companion computers' clocks
 (the Pi Zero has no RTC) are not assumed to be synced.
 """
 
+import os
+
 import numpy as np
 import cv2
 import rclpy
+from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from cv_bridge import CvBridge
@@ -64,6 +67,10 @@ class VisionNode(Node):
 
         self.K = self.D = None
         if calibration_file:
+            # relative paths are relative to this package's config/ (next to gcs.yaml)
+            if not os.path.isabs(calibration_file):
+                calibration_file = os.path.join(
+                    get_package_share_directory('opossum_gcs'), 'config', calibration_file)
             self.K, self.D = aruco.load_calibration(calibration_file)
             self.get_logger().info(f'Loaded intrinsics from {calibration_file}')
         else:
