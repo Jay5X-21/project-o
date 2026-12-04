@@ -1,0 +1,207 @@
+menu "Camera stream"
+
+    config CAM_DEVICE_ID
+        int "Drone ID"
+        range 0 255
+        default 1
+        help
+            Sent in every packet. The GCS bridge publishes this drone's frames
+            under /drone_<ID>/camera/...
+
+    menu "Wi-Fi"
+        config CAM_WIFI_SSID
+            string "SSID"
+            default "myssid"
+
+        config CAM_WIFI_PASSWORD
+            string "Password"
+            default "mypassword"
+            help
+                Leave empty for an open network.
+    endmenu
+
+    menu "Destination"
+        config CAM_STREAM_DEST_IP
+            string "GCS IPv4 address"
+            default "172.20.10.4"
+            help
+                Address of the machine running the camera bridge
+                (usually the same machine as the micro-ROS agent).
+
+        config CAM_STREAM_PORT
+            int "GCS UDP port"
+            range 1 65535
+            default 5600
+    endmenu
+
+    menu "Image"
+        choice CAM_FRAME_SIZE
+            prompt "Resolution"
+            default CAM_FRAME_SIZE_VGA
+            help
+                Higher resolutions need more Wi-Fi bandwidth per frame.
+                OV2640 at 20 MHz XCLK: QVGA/CIF run at ~50 fps,
+                HVGA/VGA/SVGA at ~25 fps, larger sizes at ~12 fps.
+
+            config CAM_FRAME_SIZE_QVGA
+                bool "QVGA 320x240"
+            config CAM_FRAME_SIZE_CIF
+                bool "CIF 400x296"
+            config CAM_FRAME_SIZE_HVGA
+                bool "HVGA 480x320"
+            config CAM_FRAME_SIZE_VGA
+                bool "VGA 640x480"
+            config CAM_FRAME_SIZE_SVGA
+                bool "SVGA 800x600"
+            config CAM_FRAME_SIZE_XGA
+                bool "XGA 1024x768"
+            config CAM_FRAME_SIZE_HD
+                bool "HD 1280x720"
+        endchoice
+
+        config CAM_GRAYSCALE
+            bool "Grayscale JPEG"
+            default n
+            help
+                The sensor outputs a grayscale JPEG. Frames get smaller, so
+                the same link carries better quality or a higher frame rate.
+                ArUco detection and calibration only need grayscale.
+
+        config CAM_VFLIP
+            bool "Flip image vertically"
+            default y
+            help
+                With "Mirror horizontally", this rotates the image 180 degrees
+                for the upside-down mount on the drone frame. The firmware
+                corrects for the OV3660's native vertical flip, so this
+                setting gives the same result on OV2640 and OV3660 modules.
+
+        config CAM_HMIRROR
+            bool "Mirror image horizontally"
+            default y
+
+        config CAM_XCLK_MHZ
+            int "Sensor XCLK (MHz)"
+            range 8 24
+            default 20
+            help
+                20 MHz divides evenly from the 80 MHz APB clock and is the
+                most stable choice. 24 MHz gives ~20% more frames per second
+                but can produce image artifacts on some modules.
+    endmenu
+
+    menu "Exposure (motion blur)"
+        choice CAM_EXPOSURE_MODE
+            prompt "Exposure mode"
+            default CAM_EXPOSURE_MOTION
+
+            config CAM_EXPOSURE_MOTION
+                bool "Fixed: whole light-flicker cycles, automatic gain"
+                help
+                    Exposure stays fixed whatever the lighting: a whole number
+                    of light-flicker cycles (see "Light flicker"), so room
+                    lights don't cause rolling bands, or "Exposure time" in
+                    daylight. Brightness comes from automatic gain, up to
+                    "Gain ceiling".
+
+            config CAM_EXPOSURE_AUTO
+                bool "Auto: automatic exposure and gain"
+                help
+                    Cleaner and brighter in dim light, but exposure can grow
+                    to a whole frame time (~40 ms), which blurs when the
+                    drone moves.
+        endchoice
+
+        choice CAM_FLICKER
+            prompt "Light flicker (mains frequency)"
+            default CAM_FLICKER_60HZ
+            help
+                Lights on AC power flicker at twice the mains frequency. The
+                sensor exposes rows one after another, so an exposure shorter
+                that isn't a whole number of flicker cycles turns the flicker
+                into dark bands that roll through the image. With 60 Hz or
+                50 Hz selected, the firmware times the sensor's lines at boot,
+                Fixed mode exposes for whole cycles, and Auto mode's flicker
+                filter uses the right frequency.
+                Americas: 60 Hz. Europe, most of Asia: 50 Hz.
+
+            config CAM_FLICKER_60HZ
+                bool "60 Hz mains (8.3 ms cycles)"
+            config CAM_FLICKER_50HZ
+                bool "50 Hz mains (10 ms cycles)"
+            config CAM_FLICKER_NONE
+                bool "None: daylight only, use \"Exposure time\""
+        endchoice
+
+        config CAM_FLICKER_CYCLES
+            int "Flicker cycles per exposure (0 = as many as fit)"
+            depends on CAM_EXPOSURE_MOTION && !CAM_FLICKER_NONE
+            range 0 8
+            default 0
+            help
+                0 fills the frame with whole cycles, about 33 ms at VGA. That
+                gives the most light and the least noise, and it hides small
+                timing errors best. Lower values cut motion blur
+                (1 = 8.3 ms at 60 Hz), but leftover banding is more visible
+                if the timing is off.
+
+        config CAM_EXPOSURE_LINES
+            int "Exposure time (sensor lines)"
+            depends on CAM_EXPOSURE_MOTION && CAM_FLICKER_NONE
+            range 1 1200
+            default 80
+            help
+                Fixed exposure for daylight, in sensor line periods (about
+                46 us on OV3660 and 60 us on OV2640 at VGA, 20 MHz XCLK), so
+                80 is about 4-5 ms. Under mains-powered lights this shows
+                rolling dark bands; pick a mains frequency above instead.
+
+        choice CAM_GAIN_CEILING
+            prompt "Gain ceiling"
+            default CAM_GAIN_CEILING_16X
+
+            config CAM_GAIN_CEILING_4X
+                bool "4x"
+            config CAM_GAIN_CEILING_8X
+                bool "8x"
+            config CAM_GAIN_CEILING_16X
+                bool "16x"
+            config CAM_GAIN_CEILING_32X
+                bool "32x"
+            config CAM_GAIN_CEILING_64X
+                bool "64x"
+        endchoice
+    endmenu
+
+    menu "JPEG quality control"
+        config CAM_JPEG_QUALITY_START
+            int "Starting JPEG quality (lower = better)"
+            range 4 63
+            default 12
+
+        config CAM_ADAPTIVE_QUALITY
+            bool "Adapt quality to the Wi-Fi link"
+            default y
+            help
+                Once a second, lowers JPEG quality when the link drops
+                frames and raises it when there is spare bandwidth. This keeps
+                the frame rate at the sensor's rate while using the best
+                quality the link can carry.
+
+        config CAM_JPEG_QUALITY_BEST
+            int "Best quality allowed"
+            depends on CAM_ADAPTIVE_QUALITY
+            range 4 63
+            default 10
+            help
+                Values below 10 make very large frames on the OV2640 and can
+                overflow the frame buffer.
+
+        config CAM_JPEG_QUALITY_WORST
+            int "Worst quality allowed"
+            depends on CAM_ADAPTIVE_QUALITY
+            range 4 63
+            default 35
+    endmenu
+
+endmenu
