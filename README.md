@@ -144,6 +144,7 @@ ros2 topic echo /gcs/drone_1/manhattan_status               # moving_x / moving_
 | `yaw` | `0.0` | Heading held during moves (rad, 0 = north) |
 | `position_timeout` | `0.5` | Stop sending if no position for this long (s) |
 | `require_mission_state` | `true` | Only send setpoints in `mission` state |
+| `mission_start_delay` | `7.0` | Wait this long after entering `mission` (firmware arms + climbs to 1.5 m first) (s) |
 | `goal_x/y/z` | unset | Optional goal at launch |
 
 Logic tests (no ROS needed): `cd ros_workspace/gcs/src/reciever && python3 -m pytest test/`

@@ -41,6 +41,9 @@ class ManhattanControllerNode(Node):
         self.declare_parameter('yaw', 0.0)                 # rad, 0 = north
         self.declare_parameter('position_timeout', 0.5)    # s
         self.declare_parameter('require_mission_state', True)
+        # firmware spends ~6.5 s arming + climbing to 1.5 m after entering mission
+        # and ignores setpoints until then, so wait before planning the route
+        self.declare_parameter('mission_start_delay', 7.0)  # s
         # optional goal at launch, NaN means no goal
         self.declare_parameter('goal_x', float('nan'))
         self.declare_parameter('goal_y', float('nan'))
@@ -51,6 +54,8 @@ class ManhattanControllerNode(Node):
         self.yaw = float(p('yaw'))
         self.position_timeout = float(p('position_timeout'))
         self.require_mission = bool(p('require_mission_state'))
+        self.mission_start_delay = float(p('mission_start_delay'))
+        self.mission_start_time = None   # monotonic time we saw the drone enter mission
 
         self.ctrl = ManhattanController(
             tolerance=float(p('tolerance')),
@@ -100,6 +105,15 @@ class ManhattanControllerNode(Node):
             if new_state == 'mission' and self.ctrl.has_goal:
                 self.pending_goal = self.ctrl.goal
                 self.ctrl.clear()
+            if new_state == 'mission':
+                if self.state == 'unknown':
+                    # node started while the drone was already flying: no takeoff to wait for
+                    self.mission_start_time = float('-inf')
+                    self.get_logger().info('Drone already in mission, skipping takeoff wait')
+                else:
+                    self.mission_start_time = time.monotonic()
+            else:
+                self.mission_start_time = None
             self.state = new_state
 
     def goal_callback(self, msg):
@@ -124,6 +138,12 @@ class ManhattanControllerNode(Node):
         # don't send anything unless the drone is actually flying a mission
         if self.require_mission and self.state != 'mission':
             self.set_status('waiting_for_mission')
+            return
+
+        # firmware is still arming/climbing and ignores setpoints: plan from where it ends up
+        if (self.require_mission and self.mission_start_time is not None and
+                time.monotonic() - self.mission_start_time < self.mission_start_delay):
+            self.set_status('waiting_for_takeoff')
             return
 
         # old position data: stop sending, the drone just holds the last setpoint
