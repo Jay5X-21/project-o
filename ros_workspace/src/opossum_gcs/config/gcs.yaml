@@ -8,8 +8,8 @@
 
 mission:
   ros__parameters:
-    parent: drone_1
-    child: drone_2
+    parent: drone_2
+    child: drone_1
     rate_hz: 10.0
     auto_start: false           # otherwise: ros2 topic pub --once /gcs/mission/start std_msgs/msg/Empty
     waypoint_tolerance: 0.05    # distance at which a Manhattan leg counts as reached
@@ -54,10 +54,10 @@ mission:
 
 parent_vision:
   ros__parameters:
-    drone: drone_1
+    drone: drone_2
     # RealSense D435i colour stream, republished compressed by the Jetson
-    image_topic: /drone_1/camera/color/image_raw/compressed
-    camera_info_topic: /drone_1/camera/color/camera_info
+    image_topic: /drone_2/camera/color/image_raw/compressed
+    camera_info_topic: /drone_2/camera/color/camera_info
     compressed: true
     calibration_file: ''        # empty = use camera_info (RealSense publishes good intrinsics)
     camera_yaw_deg: 0.0         # 0 = image top toward the nose
@@ -70,12 +70,12 @@ parent_vision:
 
 child_vision:
   ros__parameters:
-    drone: drone_2
+    drone: drone_1
     # Raspberry Pi Camera v2 on the Zero 2 W, streamed compressed
-    image_topic: /drone_2/camera/image_raw/compressed
-    camera_info_topic: /drone_2/camera/camera_info
+    image_topic: /drone_1/camera/image_raw/compressed
+    camera_info_topic: /drone_1/camera/camera_info
     compressed: true
-    calibration_file: ''        # or the calibration.json from tools/calibration (must match stream resolution)
+    calibration_file: childcalib.json        # or the calibration.json from tools/calibration (must match stream resolution)
     camera_yaw_deg: 0.0
     camera_offset: [0.0, 0.0, 0.0]
     dictionary: DICT_4X4_50
@@ -83,7 +83,7 @@ child_vision:
     platform_marker_ids: [2 , 6, 3, 5] # front, right, back, left (clockwise, from above)
     platform_marker_size: 0.02794     # 1.2 in
     platform_marker_offset: 0.043488  # platform centre to each marker centre
-    platform_marker_rotations_deg: [90.0, 180, 270.0, 270]   # front, right, back, left (clockwise, from above)
+    platform_marker_rotations_deg: [90.0, 180.0, 270.0, 270.0]   # front, right, back, left (clockwise, from above)
     target_marker_id: 10
     target_marker_size: 0.05          # must fit in frame at 5 in: keep under ~0.08 for the Pi cam v2
     publish_debug_image: true
