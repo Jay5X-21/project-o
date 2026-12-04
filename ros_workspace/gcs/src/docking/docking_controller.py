@@ -1,1 +1,0 @@
-# Calculates flight corrections to align the child with the docking platform. (Planned)

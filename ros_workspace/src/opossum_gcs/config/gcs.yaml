@@ -1,0 +1,89 @@
+# Opossum GCS parameters.
+#
+# ROS 2 parameters are strictly typed: keep the decimal point on floats
+# (write 1.0, not 1), otherwise the node refuses to start.
+#
+# Distances in metres, angles in degrees unless noted. Positions are in each
+# drone's own PX4 local frame: x = North, y = East, z = Up.
+
+mission:
+  ros__parameters:
+    parent: drone_1
+    child: drone_2
+    rate_hz: 10.0
+    auto_start: false           # otherwise: ros2 topic pub --once /gcs/mission/start std_msgs/msg/Empty
+    waypoint_tolerance: 0.05    # distance at which a Manhattan leg counts as reached
+    takeoff_time: 7.0           # drone firmware climbs for ~6.5 s before taking GCS setpoints
+    command_timeout: 10.0
+    leg_timeout: 120.0
+    latch_time: 1.0             # servo travel time
+
+    # Parent
+    parent_cruise_height: 1.5   # above parent home
+    deploy_offset: [3.0, 0.0]   # N, E from parent home where the parent lands to release the child
+
+    # Child sub task: find the task marker, hover over it
+    child_cruise_height: 1.0    # above the platform (child home); also search and landing approach height
+    search_box: [0.5, 3.0, -1.5, 1.5]   # N_min, N_max, E_min, E_max relative to the platform
+    search_lane_spacing: 0.8    # pick below the camera's ground footprint at cruise height
+    search_timeout: 180.0
+    use_parent_hint: true       # start the search where the parent's camera saw the marker
+    target_hover_height: 0.127  # 5 in
+    target_hover_time: 5.0
+    hover_tolerance: 0.05
+
+    # Precision landing on the parent: tag-guided all the way, no PX4 land mode
+    platform_wait: 15.0         # seconds over the platform to find its markers before aborting
+    descent_rate: 0.2           # m/s for tag-guided descents
+    align_tolerance: 0.08       # only descend while horizontally within this of the marker
+    blind_height: 0.12          # height above the platform where its markers leave the frame:
+                                #   tag fixes required above it, last fix used below it
+    final_descent_rate: 0.1     # m/s for the last few cm
+    contact_gap: 0.04           # setpoint this far below the child + no movement = on the platform
+    contact_time: 1.0           # seconds of no movement before disarming
+    max_sink: 0.2               # lowest setpoint, below the height recorded while docked
+    fresh_age: 0.5              # a detection older than this is stale
+    lost_timeout: 3.0           # stale this long while high = lost
+    height_jump_reset: 0.08     # rangefinder crossing the platform edge: snap, don't blend
+
+# Marker set shared by both cameras (keep in sync between the two nodes)
+#   Dictionary DICT_4X4_50. Platform markers 1.2 in, in a plus around the latch:
+#   ids and rotations are listed [front, right, back, left]. A rotation is how far
+#   the marker's top edge is turned clockwise from the nose, seen from above.
+#   Read them off with: python3 ros_workspace/tools/platform_test.py
+
+parent_vision:
+  ros__parameters:
+    drone: drone_1
+    # RealSense D435i colour stream, republished compressed by the Jetson
+    image_topic: /drone_1/camera/color/image_raw/compressed
+    camera_info_topic: /drone_1/camera/color/camera_info
+    compressed: true
+    calibration_file: ''        # empty = use camera_info (RealSense publishes good intrinsics)
+    camera_yaw_deg: 0.0         # 0 = image top toward the nose
+    camera_offset: [0.0, 0.0, 0.0]   # lens position in body FRD relative to the flight controller
+    dictionary: DICT_4X4_50
+    detect_platform: false      # the parent cannot see its own platform
+    target_marker_id: 10
+    target_marker_size: 0.05
+    publish_debug_image: false
+
+child_vision:
+  ros__parameters:
+    drone: drone_2
+    # Raspberry Pi Camera v2 on the Zero 2 W, streamed compressed
+    image_topic: /drone_2/camera/image_raw/compressed
+    camera_info_topic: /drone_2/camera/camera_info
+    compressed: true
+    calibration_file: ''        # or the calibration.json from tools/calibration (must match stream resolution)
+    camera_yaw_deg: 0.0
+    camera_offset: [0.0, 0.0, 0.0]
+    dictionary: DICT_4X4_50
+    detect_platform: true
+    platform_marker_ids: [2 , 6, 3, 5] # front, right, back, left (clockwise, from above)
+    platform_marker_size: 0.02794     # 1.2 in
+    platform_marker_offset: 0.043488  # platform centre to each marker centre
+    platform_marker_rotations_deg: [90.0, 180, 270.0, 270]   # front, right, back, left (clockwise, from above)
+    target_marker_id: 10
+    target_marker_size: 0.05          # must fit in frame at 5 in: keep under ~0.08 for the Pi cam v2
+    publish_debug_image: true

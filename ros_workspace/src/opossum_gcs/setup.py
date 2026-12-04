@@ -1,6 +1,8 @@
+from glob import glob
+
 from setuptools import setup
 
-package_name = 'reciever'
+package_name = 'opossum_gcs'
 
 setup(
     name=package_name,
@@ -9,18 +11,20 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
+        ('share/' + package_name + '/config', glob('config/*.yaml')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
     maintainer='Eric Lind',
     maintainer_email='elind1@berkeley.edu',
-    description='ROS 2 package for the opossum drone cube mission.',
+    description='Opossum GCS: mission orchestration and ArUco vision.',
     license='UNLICENSED',
-    tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'cube_mission = reciever.cube_mission:main',
-            'drone_pose_visualizer = reciever.drone_pose_visualizer:main',
+            'mission_node = opossum_gcs.mission_node:main',
+            'vision_node = opossum_gcs.vision_node:main',
+            'hop_test_node = opossum_gcs.hop_test_node:main',
         ],
     },
 )

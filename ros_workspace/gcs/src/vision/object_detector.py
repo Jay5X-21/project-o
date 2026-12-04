@@ -1,1 +1,0 @@
-# Identifies objects relevant to the child drone's assigned tasks.
