@@ -1,4 +1,5 @@
 import os
+import select
 import sys
 import termios
 import threading
@@ -14,12 +15,20 @@ from rclpy.signals import SignalHandlerOptions
 from cv_bridge import CvBridge
 from sensor_msgs.msg import Image
 
-from lab6_capture.hold_teleop import read_key
-
 HELP = """
 Press SPACE (or c) to save a picture.
 CTRL-C to quit
 """
+
+
+def read_key(fd, timeout):
+    rlist, _, _ = select.select([fd], [], [], timeout)
+    if not rlist:
+        return ''
+    # read everything waiting so repeats don't pile up, and just use the last key
+    data = os.read(fd, 1024).decode(errors='ignore')
+    return data[-1] if data else ''
+
 
 class CaptureImages(Node):
 
