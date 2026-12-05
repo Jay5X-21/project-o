@@ -11,12 +11,14 @@ Publishes (all in the drone's local frame, frame_id "<drone>/local")
     /gcs/vision/<drone>/platform  PoseStamped  docking platform centre; the
                                   orientation is the platform's forward yaw
     /gcs/vision/<drone>/target    PoseStamped  task marker centre
-    /gcs/vision/<drone>/debug     Image        annotated frame (optional)
+    /gcs/vision/<drone>/debug     Image        annotated frame, turned so the drone's
+                                               nose is at the top (optional)
 
 Stamps use the GCS clock at receive time: the companion computers' clocks
 (the Pi Zero has no RTC) are not assumed to be synced.
 """
 
+import math
 import os
 
 import numpy as np
@@ -45,6 +47,7 @@ class VisionNode(Node):
         compressed = p('compressed', True).value
         calibration_file = p('calibration_file', '').value
         camera_yaw_deg = p('camera_yaw_deg', 0.0).value
+        self.camera_yaw_deg = camera_yaw_deg
         camera_offset = p('camera_offset', [0.0, 0.0, 0.0]).value
         dictionary = p('dictionary', 'DICT_4X4_50').value
 
@@ -135,8 +138,12 @@ class VisionNode(Node):
                 forward_yaw = to_local.heading(R[:, 1])  # platform +y = nose
                 self.publish(self.platform_pub, center, forward_yaw)
                 axes.append((R, t, 0.05))
+                # Relative to the drone, ignoring tilt: a platform moved toward
+                # the nose must show fwd increasing, else fix camera_yaw_deg.
+                fwd, right, down = self.r_body_cam @ t + self.t_body_cam
                 self.get_logger().info(
                     f'platform N={center[0]:.2f} E={center[1]:.2f} U={center[2]:.2f} '
+                    f'(from drone fwd={fwd:+.2f} right={right:+.2f} down={down:.2f}) '
                     f'markers={used}', throttle_duration_sec=1.0)
 
         if self.target_id in detections:
@@ -162,14 +169,38 @@ class VisionNode(Node):
         msg.pose.orientation.x, msg.pose.orientation.y, msg.pose.orientation.z, msg.pose.orientation.w = q
         pub.publish(msg)
 
+    def debug_rotation(self, width, height):
+        """2x3 pixel map and output size that turn the camera image so the
+        drone's nose is at the top, undoing camera_yaw_deg."""
+        a = math.radians(self.camera_yaw_deg)
+        c, s = abs(math.cos(a)), abs(math.sin(a))
+        size = (int(round(width * c + height * s)), int(round(width * s + height * c)))
+        # OpenCV angles are counter-clockwise; the camera is turned clockwise
+        M = cv2.getRotationMatrix2D(((width - 1) / 2.0, (height - 1) / 2.0),
+                                    -self.camera_yaw_deg, 1.0)
+        M[0, 2] += (size[0] - width) / 2.0
+        M[1, 2] += (size[1] - height) / 2.0
+        return M, size
+
     def publish_debug(self, gray, detections, axes):
-        img = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+        # Turn the image first and draw after, so the id labels stay upright.
+        M, size = self.debug_rotation(gray.shape[1], gray.shape[0])
+        img = cv2.cvtColor(cv2.warpAffine(gray, M, size), cv2.COLOR_GRAY2BGR)
+
+        def to_view(px):
+            return np.asarray(px, dtype=np.float64).reshape(-1, 2) @ M[:, :2].T + M[:, 2]
+
         if detections:
             ids = np.array(list(detections.keys()), dtype=np.int32).reshape(-1, 1)
-            corners = [c.reshape(1, 4, 2).astype(np.float32) for c in detections.values()]
+            corners = [to_view(c).reshape(1, 4, 2).astype(np.float32) for c in detections.values()]
             cv2.aruco.drawDetectedMarkers(img, corners, ids)
         for R, t, length in axes:
-            cv2.drawFrameAxes(img, self.K, self.D, cv2.Rodrigues(R)[0], t, length)
+            # cv2.drawFrameAxes only draws into the unrotated image: project and draw here
+            obj = np.array([[0, 0, 0], [length, 0, 0], [0, length, 0], [0, 0, length]], dtype=np.float64)
+            px, _ = cv2.projectPoints(obj, cv2.Rodrigues(R)[0], t, self.K, self.D)
+            o, x, y, z = (tuple(int(round(v)) for v in p) for p in to_view(px))
+            for end, colour in ((x, (0, 0, 255)), (y, (0, 255, 0)), (z, (255, 0, 0))):
+                cv2.line(img, o, end, colour, 3)
         self.debug_pub.publish(self.bridge.cv2_to_imgmsg(img, encoding='bgr8'))
 
 

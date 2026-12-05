@@ -76,7 +76,10 @@ child_vision:
     camera_info_topic: /drone_1/camera/camera_info
     compressed: true
     calibration_file: childcalib.json        # or the calibration.json from tools/calibration (must match stream resolution)
-    camera_yaw_deg: 0.0
+    # 180 = image top toward the tail. Check: drone level, slide the platform toward the
+    # nose; the vision log's "fwd" must increase. If it decreases, the servo runs away from
+    # the platform. If the change shows up in "right" instead, use 90.0 or -90.0.
+    camera_yaw_deg: 180.0
     camera_offset: [0.0, 0.0, 0.0]
     dictionary: DICT_4X4_50
     detect_platform: true
