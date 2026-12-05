@@ -18,6 +18,7 @@ execute setpoints and stream telemetry and images.
 .
 ├── README.md
 ├── CALIB_README.md
+├── SLAM_README.md               # child ground SLAM: position from its camera, PX4 feed
 ├── ESP32_SETUP.md
 ├── child/firmware/              # ESP32 micro-ROS firmware (reference implementation of the drone API)
 └── ros_workspace/               # one colcon workspace
@@ -29,13 +30,16 @@ execute setpoints and stream telemetry and images.
     │   │       ├── mission_node.py      # parent/child state machine
     │   │       ├── hop_test_node.py     # child-only takeoff / out-and-back / land-on-platform test
     │   │       ├── vision_node.py       # ArUco -> poses in a drone's local frame (one per camera)
+    │   │       ├── slam_node.py         # child ground SLAM -> its position (SLAM_README.md)
+    │   │       ├── ground_slam.py       # the SLAM itself (plain OpenCV, no ROS)
     │   │       ├── drone.py             # DroneLink (drone API client) + Manhattan routing
     │   │       ├── aruco.py             # detection, single-marker and platform PnP
     │   │       └── geometry.py          # camera/body/local frame math
     │   └── lab6_capture/        # ROS node that captures calibration images
     └── tools/
         ├── calibration/         # offline camera calibration scripts (not a ROS package)
-        └── platform_test.py     # webcam test of the platform-centre estimate (no ROS)
+        ├── platform_test.py     # webcam test of the platform-centre estimate (no ROS)
+        └── slam_sim.py          # simulated sortie to test the ground SLAM (no ROS)
 ```
 
 ## Running the GCS
