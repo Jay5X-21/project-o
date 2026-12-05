@@ -87,3 +87,24 @@ child_vision:
     target_marker_id: 10
     target_marker_size: 0.05          # must fit in frame at 5 in: keep under ~0.08 for the Pi cam v2
     publish_debug_image: true
+
+# Visual servo test: the child takes off from the platform and holds hover_height
+# above the platform centre using child_vision's fixes (launch/platform_servo.launch.py).
+platform_servo:
+  ros__parameters:
+    drone: drone_1              # must match child_vision's drone
+    rate_hz: 20.0
+    hover_height: 0.3           # above the platform centre
+    search_height: 0.6          # above the platform while looking for it: the 1.2 in tags are
+                                #   ~17 px wide here, too small to detect from the 1.5 m takeoff height
+    arm_timeout: 10.0
+    takeoff_time: 7.0           # drone firmware climbs for ~6.5 s before taking GCS setpoints
+    max_xy_speed: 0.3           # setpoint slew limits (m/s)
+    max_z_speed: 0.15
+    align_tolerance: 0.08       # only descend while horizontally within this of the hover point
+    hover_tolerance: 0.05       # within this in every axis counts as holding
+    filter_tau: 0.3             # s, low-pass time constant on the platform estimate
+    jump_reset: 0.15            # a fix this far from the estimate replaces it instead of blending
+    fresh_age: 0.5              # no fix for this long: hold the setpoint
+    lost_timeout: 2.0           # no fix for this long: climb back to search_height
+    stop_command: COMMAND_ELAND # sent on Ctrl-C once flying (COMMAND_DISARM to cut the motors)
