@@ -19,10 +19,13 @@ Publishes (local frame "<drone>/local": x = North, y = East, z = Up)
     /gcs/vision/<drone>/slam/map    PointCloud2   landmarks, once a second
     /gcs/vision/<drone>/slam/state  String        waiting, tracking or lost
     /gcs/vision/<drone>/slam/debug  Image         features (grey), tracked (green), new (blue)
+    /gcs/vision/<drone>/slam/mosaic Image         top-down ground picture stitched from the
+                                                  keyframes, north up, once a second (mosaic.py)
     /gcs/<drone>/vision             PoseStamped   the pose again, rate-limited, for the drone's
                                                   firmware to forward to PX4 (forward_to_px4)
 """
 
+import math
 import os
 import time
 from dataclasses import fields
@@ -42,6 +45,7 @@ from std_msgs.msg import String
 from opossum_gcs import aruco
 from opossum_gcs.geometry import CameraToLocal, camera_mount, rotation_to_quaternion
 from opossum_gcs.ground_slam import GroundSlam, SlamParams
+from opossum_gcs.mosaic import GroundMosaic
 
 # Newest frame only: if a frame takes longer than the frame period, skip ahead.
 LATEST = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST, depth=1)
@@ -70,6 +74,11 @@ class SlamNode(Node):
         self.debug = p('publish_debug_image', False).value
         self.forward = p('forward_to_px4', False).value
         self.forward_period = 1.0 / p('px4_rate_hz', 20.0).value
+        self.publish_mosaic_image = p('publish_mosaic', True).value
+        self.mosaic_resolution = p('mosaic_resolution', 0.005).value
+        self.mosaic_max_px = p('mosaic_max_px', 4000).value
+        self.mosaic_publish_max_px = p('mosaic_publish_max_px', 1500).value
+        self.mosaic_file = os.path.expanduser(p('mosaic_file', '').value)
 
         defaults = SlamParams()
         self.params = SlamParams(**{f.name: p(f.name, getattr(defaults, f.name)).value
@@ -108,13 +117,19 @@ class SlamNode(Node):
         self.state_pub = self.create_publisher(String, f'{base}/state', 10)
         self.debug_pub = self.create_publisher(Image, f'{base}/debug', 1)
         self.px4_pub = self.create_publisher(PoseStamped, f'/gcs/{self.drone}/vision', 10)
+        self.mosaic_pub = self.create_publisher(Image, f'{base}/mosaic', 1)
         self.create_timer(1.0, self.publish_map)
+        self.create_timer(1.0, self.publish_mosaic)
 
         self.path = Path()
         self.path.header.frame_id = self.frame_id
         self.last_forward_slot = None
         self.last_state = None
         self.proc_ms = 0.0
+        self.mosaic = None
+        self.here = None                # (N, E, yaw) of the last pose, for the mosaic
+        self.saved_frames = 0
+        self.saved_time = time.monotonic()
 
         self.get_logger().info(
             f'SLAM for {self.drone} on {image_type.__name__} {image_topic}; '
@@ -189,6 +204,11 @@ class SlamNode(Node):
 
         if res.ok:
             self.publish_pose(stamp, res)
+            if res.keyframe and (self.publish_mosaic_image or self.mosaic_file):
+                if self.mosaic is None:
+                    self.mosaic = GroundMosaic(self.slam.K, self.slam.D, self.mosaic_resolution,
+                                               self.mosaic_max_px)
+                self.mosaic.add(gray, res.R_wc, res.c)
         if self.debug:
             self.publish_debug(gray, res, tags)
 
@@ -203,6 +223,7 @@ class SlamNode(Node):
         q = rotation_to_quaternion(R_wb)
         msg.pose.orientation.x, msg.pose.orientation.y, msg.pose.orientation.z, msg.pose.orientation.w = q
         self.pose_pub.publish(msg)
+        self.here = (float(p[0]), float(p[1]), math.atan2(R_wb[1, 0], R_wb[0, 0]))
 
         self.path.header.stamp = stamp
         self.path.poses.append(msg)
@@ -238,6 +259,30 @@ class SlamNode(Node):
         msg.data = pts.tobytes()
         self.map_pub.publish(msg)
 
+    def publish_mosaic(self):
+        if self.mosaic is None:
+            return
+        if self.publish_mosaic_image:
+            trail = [(ps.pose.position.x, ps.pose.position.y) for ps in self.path.poses]
+            img = self.mosaic.render(trail, self.here, self.mosaic_publish_max_px)
+            msg = self.bridge.cv2_to_imgmsg(img, encoding='bgr8')
+            msg.header.stamp = self.get_clock().now().to_msg()
+            msg.header.frame_id = self.frame_id
+            self.mosaic_pub.publish(msg)
+        if self.mosaic_file and time.monotonic() - self.saved_time > 10.0:
+            self.save_mosaic()
+
+    def save_mosaic(self):
+        """Write the mosaic to mosaic_file if it has changed since the last save."""
+        self.saved_time = time.monotonic()
+        if not self.mosaic_file or self.mosaic is None or self.mosaic.frames == self.saved_frames:
+            return
+        if self.mosaic.save(self.mosaic_file):
+            self.saved_frames = self.mosaic.frames
+            self.get_logger().info(f'Saved the mosaic to {self.mosaic_file}: {self.mosaic.describe()}')
+        else:
+            self.get_logger().warn(f'Could not write the mosaic to {self.mosaic_file}')
+
     def publish_debug(self, gray, res, tags):
         img = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         for u, v in res.features.astype(int):
@@ -264,6 +309,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        node.save_mosaic()
         node.destroy_node()
         rclpy.try_shutdown()
 

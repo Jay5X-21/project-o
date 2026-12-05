@@ -112,3 +112,8 @@ child_slam:
     publish_debug_image: true
     forward_to_px4: false       # true: send the pose to the child's firmware for EKF2 (SLAM_README.md)
     px4_rate_hz: 20.0
+    publish_mosaic: true        # /gcs/vision/drone_1/slam/mosaic: the ground stitched from keyframes
+    mosaic_resolution: 0.005    # metres per pixel
+    mosaic_max_px: 4000         # largest side (20 m at 5 mm/px)
+    mosaic_publish_max_px: 1500 # the published image is shrunk to fit; the saved file is not
+    mosaic_file: ''             # e.g. ~/slam_mosaic.png: saved every 10 s while it changes, and at shutdown

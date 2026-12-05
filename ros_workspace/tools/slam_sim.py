@@ -12,6 +12,7 @@ position, rangefinder height). Prints the SLAM's error against ground truth.
     python3 ros_workspace/tools/slam_sim.py --no-loop    # no loop closure at all
     python3 ros_workspace/tools/slam_sim.py --show       # watch it
     python3 ros_workspace/tools/slam_sim.py --plot out.png
+    python3 ros_workspace/tools/slam_sim.py --mosaic mosaic.png   # stitched ground picture
     python3 ros_workspace/tools/slam_sim.py --set n_features=600 --set ransac_px=2.0
 """
 
@@ -35,6 +36,7 @@ sys.path.insert(0, PKG)
 from opossum_gcs import aruco  # noqa: E402
 from opossum_gcs.geometry import CameraToLocal, camera_mount, rot_x, rot_y, rot_z  # noqa: E402
 from opossum_gcs.ground_slam import GroundSlam, SlamParams, _PLATFORM_TO_NED  # noqa: E402
+from opossum_gcs.mosaic import GroundMosaic  # noqa: E402
 
 FPS = 25.0
 W, H = 640, 480
@@ -218,6 +220,7 @@ def main():
     ap.add_argument('--no-loop', action='store_true', help='no tags and no map loop closure')
     ap.add_argument('--show', action='store_true', help='show the camera view')
     ap.add_argument('--plot', default='', help='save a trajectory plot (needs matplotlib)')
+    ap.add_argument('--mosaic', default='', help='save the ground mosaic built from the keyframes')
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--noise', type=float, default=2.0, help='image noise, grey levels')
     ap.add_argument('--drift', type=float, default=0.02, help='flight controller position drift, m/sqrt(s)')
@@ -247,6 +250,7 @@ def main():
     t, path = sample(mission(ph), FPS)
     rpy = attitudes(t, path, rng)
     slam = GroundSlam(K, D, params)
+    mosaic = GroundMosaic(K, D) if args.mosaic else None
 
     drift = np.zeros(2)
     log, times = [], []
@@ -276,6 +280,8 @@ def main():
         t0 = time.perf_counter()
         res = slam.process(gray, t[i], prior=prior, tags=tags)
         times.append(time.perf_counter() - t0)
+        if mosaic is not None and res.ok and res.keyframe:
+            mosaic.add(gray, res.R_wc, res.c)
 
         err = np.linalg.norm(res.c[:2] - c[:2]) if res.ok else np.nan
         herr = (-res.c[2]) - (-c[2]) if res.ok else np.nan
@@ -310,6 +316,10 @@ def main():
     print(f'height error      mean {100 * np.nanmean(np.abs(herr)):.1f} cm')
     print(f'landmarks         {int(log[-1, 10])} at the end')
     print(f'time per frame    mean {1000 * np.mean(times):.1f} ms, p95 {1000 * np.percentile(times, 95):.1f} ms')
+
+    if mosaic is not None and mosaic.img is not None:
+        cv2.imwrite(args.mosaic, mosaic.render(trail=log[~np.isnan(log[:, 4])][:, 4:6]))
+        print(f'mosaic            {args.mosaic}: {mosaic.frames} keyframes, {mosaic.describe()}')
 
     if args.plot:
         import matplotlib

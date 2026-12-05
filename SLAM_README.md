@@ -54,6 +54,7 @@ Every field of `SlamParams` in `ground_slam.py` can be set there too.
 ```bash
 ros2 launch opossum_gcs vision.launch.py              # bridge + child_vision + child_slam
 rqt_image_view /gcs/vision/drone_1/slam/debug         # grey: features, green: tracked, blue: new landmarks
+rqt_image_view /gcs/vision/drone_1/slam/mosaic        # the ground stitched into one picture
 ```
 
 | Topic | Type | |
@@ -62,6 +63,7 @@ rqt_image_view /gcs/vision/drone_1/slam/debug         # grey: features, green: t
 | `/gcs/vision/drone_1/slam/path` | `nav_msgs/Path` | Trail for RViz |
 | `/gcs/vision/drone_1/slam/map` | `PointCloud2` | Landmarks, once a second |
 | `/gcs/vision/drone_1/slam/state` | `String` | `waiting`, `tracking` or `lost` |
+| `/gcs/vision/drone_1/slam/mosaic` | `Image` | Top-down picture of the ground, once a second (see below) |
 | `/gcs/drone_1/vision` | `PoseStamped` | Copy of the pose for the firmware, only with `forward_to_px4: true` |
 
 The map starts once all of these hold:
@@ -74,6 +76,25 @@ The map starts once all of these hold:
 
 Fly a first take-off by hand and check that `slam/pose` follows the drone before you
 let PX4 use it.
+
+### The mosaic
+
+The map itself is only landmark points. To see the ground, `mosaic.py` stitches each
+keyframe into one top-down picture. Since the ground is taken as flat, a frame with a
+known pose maps onto it by a homography. The picture is north up and east right, with
+the path in blue, the drone in red, and a 1 m bar at the bottom left. Each ground
+pixel keeps the view in which it was nearest the image centre.
+
+| Parameter | Default | |
+|---|---|---|
+| `publish_mosaic` | `true` | Publish `slam/mosaic` |
+| `mosaic_resolution` | `0.005` | Metres per pixel (the Pi camera sees about 3 mm per pixel at 1 m) |
+| `mosaic_max_px` | `4000` | Largest side, pixels (20 m at 5 mm). Ground beyond that is dropped. |
+| `mosaic_publish_max_px` | `1500` | The published image is shrunk to fit this; the saved file is not |
+| `mosaic_file` | `''` | If set, a PNG of the mosaic without overlays is written every 10 s while it changes, and at shutdown. The log gives its scale and where its top-left pixel is. |
+
+Paint stays where it was put: a loop closure or a map restart does not move frames that
+were painted from a drifted pose, so drift shows up as seams.
 
 ## Feeding PX4
 
@@ -123,6 +144,7 @@ flight controller and prints the error against ground truth.
 python3 ros_workspace/tools/slam_sim.py                 # full run (~15 s)
 python3 ros_workspace/tools/slam_sim.py --show          # watch it
 python3 ros_workspace/tools/slam_sim.py --plot out.png  # trajectory and error plot
+python3 ros_workspace/tools/slam_sim.py --mosaic m.png  # the stitched ground
 python3 ros_workspace/tools/slam_sim.py --set tilt_gain=0.1 --seed 3
 ```
 

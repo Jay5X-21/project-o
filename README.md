@@ -32,6 +32,7 @@ execute setpoints and stream telemetry and images.
     │   │       ├── vision_node.py       # ArUco -> poses in a drone's local frame (one per camera)
     │   │       ├── slam_node.py         # child ground SLAM -> its position (SLAM_README.md)
     │   │       ├── ground_slam.py       # the SLAM itself (plain OpenCV, no ROS)
+    │   │       ├── mosaic.py            # stitches SLAM keyframes into a top-down ground picture
     │   │       ├── drone.py             # DroneLink (drone API client) + Manhattan routing
     │   │       ├── aruco.py             # detection, single-marker and platform PnP
     │   │       └── geometry.py          # camera/body/local frame math
