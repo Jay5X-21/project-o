@@ -25,10 +25,6 @@ def generate_launch_description():
             'config', default_value=os.path.join(share, 'config', 'gcs.yaml'),
             description='parameter file for the vision and servo nodes'),
 
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'vision.launch.py')),
-            launch_arguments={'config': config, 'child': 'true', 'parent': 'false'}.items()),
-
         Node(package='opossum_gcs', executable='platform_servo_node', name='platform_servo',
              parameters=[config], output='screen', emulate_tty=True),
     ])

@@ -73,12 +73,15 @@ def solve_marker(image_corners, size, K, D):
     return cv2.Rodrigues(rvec)[0], tvec.reshape(3)
 
 
-def solve_platform(detections, layout, size, K, D, max_reproj_px=3.0):
+def solve_platform(detections, layout, size, K, D, max_reproj_m=0.005):
     """Pose of the platform frame in the camera frame using every visible
     platform marker at once -> (R, t, used_ids, reproj_err_px) or None.
 
     A large reprojection error with several markers in view usually means a
-    marker's rotation or position in the layout is wrong.
+    marker's rotation or position in the layout is wrong. The limit is in
+    metres at the platform, not pixels: the same small layout error covers
+    more pixels the closer the camera gets, so a pixel limit rejects every
+    fit below some height. 5 mm is the old 3 px limit at 0.6 m.
     """
     used = [i for i in detections if i in layout]
     if not used:
@@ -92,6 +95,6 @@ def solve_platform(detections, layout, size, K, D, max_reproj_px=3.0):
 
     proj, _ = cv2.projectPoints(obj, rvec, tvec, K, D)
     err = float(np.mean(np.linalg.norm(proj.reshape(-1, 2) - img, axis=1)))
-    if err > max_reproj_px:
+    if err * tvec[2, 0] / K[0, 0] > max_reproj_m:  # pixels -> metres at the platform's distance
         return None
     return cv2.Rodrigues(rvec)[0], tvec.reshape(3), used, err
