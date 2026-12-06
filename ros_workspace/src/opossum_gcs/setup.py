@@ -25,6 +25,7 @@ setup(
             'mission_node = opossum_gcs.mission_node:main',
             'vision_node = opossum_gcs.vision_node:main',
             'hop_test_node = opossum_gcs.hop_test_node:main',
+            'collision_watcher = opossum_gcs.collision_watcher:main',
         ],
     },
 )

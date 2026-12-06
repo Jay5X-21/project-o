@@ -124,6 +124,33 @@ absolute today).
 * Over Wi-Fi, stream images compressed. The vision node reads `CompressedImage` by
   default (`compressed: false` for raw `Image`).
 
+### Collision watcher (child vs parent)
+
+`collision_watcher` disarms the child if it is about to hit the parent:
+
+```bash
+ros2 run opossum_gcs collision_watcher --ros-args --params-file src/opossum_gcs/config/gcs.yaml
+ros2 topic echo /gcs/collision/status    # idle / clear / danger / tripped / blind / no_reference
+```
+
+* The parent is treated as a puck: `parent_radius` (props included) wide and `parent_height`
+  tall. The child trips the watcher when it is inside the keep-out ring
+  (`parent_radius + child_radius + margin`) and not high enough above the parent's top,
+  now or within `lookahead` seconds at its current velocity.
+* Straight above the platform (`corridor_radius`) is always allowed, so docking never trips it.
+* Where the parent is: from the child's camera when it sees the platform, otherwise from both
+  drones' positions plus the frame offset learned while the child sits on the platform before
+  takeoff (and refreshed whenever the camera sees the platform).
+* Only active while the child is in `watch_states` (`mission`, `returning_home`). It needs
+  `confirm_ticks` dangerous readings in a row, then sends `action` to `/gcs/drone_2/command`
+  `repeat` times and publishes the reason on `/gcs/collision/alert`. It resets when the child
+  reports `disarmed`.
+* `COMMAND_DISARM` is a normal disarm, which PX4 usually refuses in the air. The firmware still
+  stops the child's mission and PX4 falls back to its failsafe. `COMMAND_KILL` forces the
+  motors off and drops the child.
+
+Tests (no ROS): `cd ros_workspace/src/opossum_gcs && python3 -m pytest test/`
+
 ## What each companion computer must provide
 
 The GCS talks to each drone through the topics below. `<d>` is `drone_1` for the parent

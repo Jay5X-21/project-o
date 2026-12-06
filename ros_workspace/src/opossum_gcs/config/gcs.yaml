@@ -87,3 +87,25 @@ child_vision:
     target_marker_id: 10
     target_marker_size: 0.05          # must fit in frame at 5 in: keep under ~0.08 for the Pi cam v2
     publish_debug_image: true
+
+# Child vs parent collision watcher (ros2 run opossum_gcs collision_watcher)
+#   Disarms the child if it is about to hit the parent. Straight above the platform
+#   (corridor_radius) is always allowed so docking never trips it.
+collision_watcher:
+  ros__parameters:
+    parent: drone_1
+    child: drone_2
+    action: COMMAND_DISARM      # PX4 may refuse a plain disarm in the air; COMMAND_KILL forces it
+    watch_states: [mission, returning_home]
+    rate_hz: 20.0
+    confirm_ticks: 3            # dangerous readings in a row before acting
+    repeat: 5                   # times the action is sent
+    fresh_age: 0.5
+    docked_max_height: 0.10     # child height that counts as sitting on the platform
+    parent_radius: 0.40         # parent center to prop tips
+    child_radius: 0.12
+    margin: 0.10
+    parent_height: 0.25         # ground to platform top
+    vertical_margin: 0.15
+    corridor_radius: 0.12       # keep above align_tolerance (0.08)
+    lookahead: 0.5              # seconds ahead to check with current velocities
