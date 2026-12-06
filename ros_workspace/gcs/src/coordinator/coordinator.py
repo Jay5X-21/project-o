@@ -15,24 +15,32 @@ Hopefully coordinator logic is fine, if it isnt you can change accordingly.
 """
 
 import time
-from threading import Lock
+from threading import Lock # Lock prevents two threads from reserving the mission at the same time.
+import rclpy # The Python library for ROS 2.
 
-import rclpy
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
-from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
-from rclpy.node import Node
-from std_msgs.msg import String
-from std_srvs.srv import Trigger
+from rclpy.callback_groups import ReentrantCallbackGroup # allows ROS callbacks in the same group to overlap.
 
+# MultiThreadedExecutor runs ROS callbacks using multiple worker threads.
+from rclpy.executors import MultiThreadedExecutor
+
+from rclpy.node import Node # provides ROS publishers, subscribers, services, and timers.
+from std_msgs.msg import String
+from std_srvs.srv import Trigger # ROS service with an empty request and a success/message response.
+
+# Mission is our custom ROS action defined in Mission.action.
 from opossum_interfaces.action import Mission
 
 
 class Coordinator(Node):
     def __init__(self):
+        # initializes the ROS node with the given name.
         super().__init__('coordinator')
 
+        # Allow telemetry callbacks to run while the mission is waiting.
         self.group = ReentrantCallbackGroup()
+
+        # Protect mission reservation and release from overlapping goal requests.
         self.lock = Lock()
 
         # Track the current mission.
@@ -42,6 +50,7 @@ class Coordinator(Node):
 
         # Child assignment based on collision_watcher.yaml.
         # TODO (Team): Match this parameter with the final drone assignments.
+        # declare_parameter sets a default and get_parameter reads the configured value.
         self.declare_parameter('child_id', 2)
         self.child_id = self.get_parameter('child_id').value
 
@@ -59,6 +68,7 @@ class Coordinator(Node):
         self.task_state = {1: None, 2: None}
         self.docking_state = {1: None, 2: None}
 
+        # create_publisher sends messages and create_subscription receives them through callbacks.
         self.command_pub = {}
         self.docking_pub = {}
 
@@ -90,13 +100,15 @@ class Coordinator(Node):
         self.create_subscription(String, '/TODO/docking/drone_1/state', self.on_child_1_docking, 10, callback_group=self.group)
         self.create_subscription(String, '/TODO/docking/drone_2/state', self.on_child_2_docking, 10, callback_group=self.group)
 
+
+
+
+
+
         # Publish the overall coordinator state.
         self.phase_pub = self.create_publisher(String, '/coordinator/state', 10)
 
-        # Create the mission action server.
         self.action_server = ActionServer(self, Mission, '/coordinator/mission', execute_callback=self.execute_mission, goal_callback=self.accept_goal, cancel_callback=self.cancel_goal, callback_group=self.group)
-
-        # Provide the current coordinator status.
         self.create_service(Trigger, '/coordinator/status', self.status_callback, callback_group=self.group)
         self.create_timer(0.5, self.publish_phase, callback_group=self.group)
 
@@ -104,8 +116,8 @@ class Coordinator(Node):
 
     # Receive parent status.
     def on_parent_state(self, msg):
-        self.parent_state = msg.data.strip().lower()
-        self.parent_seen = time.monotonic()
+        self.parent_state = msg.data.strip().lower() # remove surrounding whitespace and convert to lowercase.
+        self.parent_seen = time.monotonic() # monotonic returns a clock value for measuring elapsed time.
 
     # Receive collision status.
     def on_collision(self, msg):
@@ -140,8 +152,10 @@ class Coordinator(Node):
         msg = String()
         msg.data = command
 
+        # publish sends the message to the ROS topic.
         publisher.publish(msg)
 
+        # get_logger provides ROS logging functions.
         self.get_logger().info(f'Sent command: {command}')
 
     # Update the current mission phase.
@@ -178,6 +192,7 @@ class Coordinator(Node):
     def accept_goal(self, goal_request):
         child_id = goal_request.child_id
 
+        # with acquires the lock and automatically releases it when leaving the block.
         with self.lock:
             if self.reserved:
                 return GoalResponse.REJECT
@@ -225,24 +240,9 @@ class Coordinator(Node):
         if goal_handle.is_cancel_requested:
             return 'mission cancelled'
 
+        # Check whether telemetry is still being received.
         if not self.fresh(self.collision_seen):
             return 'collision monitoring lost'
-
-        # Collision states from collision_watcher.py.
-        if self.collision_state == 'danger':
-            return 'collision warning'
-
-        if self.collision_state == 'tripped':
-            return 'collision intervention triggered'
-
-        if self.collision_state == 'blind':
-            return 'child position unavailable'
-
-        if self.collision_state == 'no_reference':
-            return 'parent position unavailable'
-
-        if self.collision_state != 'idle' and self.collision_state != 'clear':
-            return 'unknown collision state'
 
         if not self.fresh(self.parent_seen):
             return 'parent telemetry lost'
@@ -250,16 +250,18 @@ class Coordinator(Node):
         if not self.fresh(self.child_seen[self.active_child]):
             return 'child telemetry lost'
 
+        # Collision states from Gauri's collision_watcher.py.
+        if self.collision_state != 'idle' and self.collision_state != 'clear':
+            return f'Collision status: {self.collision_state}'
+
         state = self.child_state[self.active_child]
 
         if state == 'killed':
             return 'child flight terminated'
 
-        # Allow the collision watcher to initialize during mission start.
+        # Allow the collision watcher to initialize during takeoff.
         if self.collision_state == 'idle':
-
             if state == 'mission' or state == 'returning_home':
-
                 if self.phase != 'LAUNCHING' or self.collision_active:
                     return 'collision monitoring inactive'
 
@@ -312,8 +314,10 @@ class Coordinator(Node):
             feedback.phase = self.phase
             feedback.detail = f'Waiting for {stage}'
 
+            # publish_feedback sends progress updates to the action client.
             goal_handle.publish_feedback(feedback)
 
+            # sleep pauses this mission thread while other ROS callbacks can run.
             time.sleep(0.2)
 
         return 'ROS shutdown'
@@ -421,6 +425,7 @@ class Coordinator(Node):
         self.docking_state[child_id] = None
         self.collision_active = False
 
+        # Result stores the final response returned to the action client.
         result = Mission.Result()
         error = None
 
@@ -488,6 +493,7 @@ class Coordinator(Node):
                 result.success = True
                 result.message = f'Child {child_id} mission completed'
 
+                # succeed marks the ROS action as successfully completed.
                 goal_handle.succeed()
 
             else:
@@ -497,9 +503,11 @@ class Coordinator(Node):
                 result.message = error + '; operator must verify aircraft safety'
 
                 if goal_handle.is_cancel_requested:
+                    # canceled marks the action as cancelled.
                     goal_handle.canceled()
 
                 else:
+                    # abort marks the action as failed.
                     goal_handle.abort()
 
                 self.get_logger().error(result.message)
@@ -530,23 +538,31 @@ class Coordinator(Node):
 
 # Initialize ROS 2 and run the coordinator.
 def main():
+    # init initializes ROS before creating the node.
     rclpy.init()
 
     node = Coordinator()
 
+    # Use four ROS worker threads so waiting does not block incoming telemetry.
     executor = MultiThreadedExecutor(num_threads=4)
+
     executor.add_node(node)
 
     try:
+        # spin processes ROS callbacks until shutdown.
         executor.spin()
 
     except KeyboardInterrupt:
         pass
 
     finally:
+        # shutdown stops the executor and waits for its workers to finish.
         executor.shutdown()
+
         node.action_server.destroy()
+
         node.destroy_node()
+
         rclpy.try_shutdown()
 
 
