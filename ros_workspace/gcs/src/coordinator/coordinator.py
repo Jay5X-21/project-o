@@ -324,7 +324,6 @@ class Coordinator(Node):
 
     # Prepare the parent for child deployment.
     def prepare_launch(self, goal_handle):
-
         # TODO (Michael): Confirm launch preparation command and states.
         self.parent_state = None
         self.send(self.parent_pub, 'TODO_PREPARE_LAUNCH')
@@ -336,7 +335,6 @@ class Coordinator(Node):
     # Prepare the child firmware for its flight sequence.
     def arm_child(self, goal_handle):
         child_id = self.active_child
-
         # COMMAND_ARM prepares the firmware, not physical PX4 arming.
         self.send(self.command_pub[child_id], 'COMMAND_ARM')
 
@@ -373,7 +371,6 @@ class Coordinator(Node):
 
     # Wait for the child to complete its assigned task.
     def run_task(self, goal_handle):
-
         # TODO (Child mission team): Confirm task completion and failure states.
         error = self.wait_for(goal_handle, 'task', 'todo_complete', 'todo_failed', 300.0, 'task execution')
 
@@ -381,7 +378,6 @@ class Coordinator(Node):
 
     # Prepare the parent for child recovery.
     def prepare_recovery(self, goal_handle):
-
         # TODO (Michael): Confirm recovery preparation command and states.
         self.parent_state = None
         self.send(self.parent_pub, 'TODO_PREPARE_RECOVERY')
@@ -393,7 +389,6 @@ class Coordinator(Node):
     # Begin the return, alignment, and docking sequence.
     def dock_child(self, goal_handle):
         child_id = self.active_child
-
         self.docking_state[child_id] = None
 
         # TODO (Gauri): Confirm docking command and result states.
@@ -489,23 +484,19 @@ class Coordinator(Node):
             # Complete the mission if every stage succeeded.
             if error is None:
                 self.set_phase('COMPLETE')
-
                 result.success = True
                 result.message = f'Child {child_id} mission completed'
-
                 # succeed marks the ROS action as successfully completed.
                 goal_handle.succeed()
 
             else:
                 self.stop_mission(child_id)
-
                 result.success = False
                 result.message = error + '; operator must verify aircraft safety'
 
                 if goal_handle.is_cancel_requested:
                     # canceled marks the action as cancelled.
                     goal_handle.canceled()
-
                 else:
                     # abort marks the action as failed.
                     goal_handle.abort()
@@ -521,31 +512,22 @@ class Coordinator(Node):
                 self.reserved = False
                 self.collision_active = False
 
-    # Stop mission progression following cancellation or failure.
     def stop_mission(self, child_id):
-
         if self.phase == 'DOCKING' or self.phase == 'VERIFY_LANDING':
-
             # TODO (Gauri): Confirm docking cancellation command.
             if rclpy.ok():
                 self.send(self.docking_pub[child_id], 'TODO_CANCEL')
-
         self.set_phase('STOPPED')
-
         # TODO (Team): Connect the verified aircraft abort procedure.
         self.get_logger().error('TODO: Aircraft abort integration required')
 
 
 # Initialize ROS 2 and run the coordinator.
 def main():
-    # init initializes ROS before creating the node.
     rclpy.init()
-
     node = Coordinator()
-
     # Use four ROS worker threads so waiting does not block incoming telemetry.
     executor = MultiThreadedExecutor(num_threads=4)
-
     executor.add_node(node)
 
     try:
@@ -560,9 +542,7 @@ def main():
         executor.shutdown()
 
         node.action_server.destroy()
-
         node.destroy_node()
-
         rclpy.try_shutdown()
 
 
