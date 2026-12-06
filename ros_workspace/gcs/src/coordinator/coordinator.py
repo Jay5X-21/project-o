@@ -5,11 +5,12 @@ Coordinates parent preparation, child deployment, task execution, recovery,
 and docking through a ROS 2 Mission action.
 
 Existing child interfaces are based on child/firmware/main/main.c.
+Collision interfaces are based on docking/collision_watcher.py.
 
 TODO comments below
-I finished the coordinator logic and marked everyone's integration points with TODOs. 
-Replace the TODO topics, message types, commands, and state values with the corresponding 
-interfaces from your code. 
+I finished the coordinator logic and marked everyone's integration points with TODOs.
+Replace the TODO topics, message types, commands, and state values with the corresponding
+interfaces from your code.
 Hopefully coordinator logic is fine, if it isnt you can change accordingly.
 """
 
@@ -21,7 +22,7 @@ from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from std_msgs.msg import String, Bool
+from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 from opossum_interfaces.action import Mission
@@ -39,12 +40,18 @@ class Coordinator(Node):
         self.active_child = None
         self.reserved = False
 
+        # Child assignment based on collision_watcher.yaml.
+        # TODO (Team): Match this parameter with the final drone assignments.
+        self.declare_parameter('child_id', 2)
+        self.child_id = self.get_parameter('child_id').value
+
         # Store parent and collision status.
         self.parent_state = None
         self.parent_seen = 0.0
 
-        self.collision = False
+        self.collision_state = None
         self.collision_seen = 0.0
+        self.collision_active = False
 
         # Store flight, task, and docking states for each child.
         self.child_state = {1: None, 2: None}
@@ -59,10 +66,10 @@ class Coordinator(Node):
         self.parent_pub = self.create_publisher(String, '/TODO/parent/command', 10)
         self.create_subscription(String, '/TODO/parent/state', self.on_parent_state, 10, callback_group=self.group)
 
-        # TODO (Diego & Jay): Confirm collision topic, type, and update rate.
-        self.create_subscription(Bool, '/TODO/vision/collision', self.on_collision, 10, callback_group=self.group)
+        # Receive collision status from docking/collision_watcher.py.
+        self.create_subscription(String, '/gcs/collision/status', self.on_collision, 10, callback_group=self.group)
 
-        # Create publishers for both children.
+        # Create publishers for both drone IDs.
         for child_id in (1, 2):
 
             # Existing ESP32 firmware command topic.
@@ -100,9 +107,9 @@ class Coordinator(Node):
         self.parent_state = msg.data.strip().lower()
         self.parent_seen = time.monotonic()
 
-    # Receive collision warnings.
+    # Receive collision status.
     def on_collision(self, msg):
-        self.collision = msg.data
+        self.collision_state = msg.data.strip().lower()
         self.collision_seen = time.monotonic()
 
     # Receive child flight states.
@@ -163,7 +170,7 @@ class Coordinator(Node):
     # Respond to coordinator status requests.
     def status_callback(self, request, response):
         response.success = True
-        response.message = f'phase={self.phase}, child={self.active_child}, parent={self.parent_state}'
+        response.message = f'phase={self.phase}, child={self.active_child}, parent={self.parent_state}, collision={self.collision_state}'
 
         return response
 
@@ -178,10 +185,14 @@ class Coordinator(Node):
             if child_id != 1 and child_id != 2:
                 return GoalResponse.REJECT
 
-            if self.collision:
+            if child_id != self.child_id:
                 return GoalResponse.REJECT
 
             if not self.fresh(self.collision_seen):
+                return GoalResponse.REJECT
+
+            # Collision monitoring may be idle before takeoff.
+            if self.collision_state != 'idle' and self.collision_state != 'clear':
                 return GoalResponse.REJECT
 
             if not self.fresh(self.parent_seen):
@@ -214,11 +225,24 @@ class Coordinator(Node):
         if goal_handle.is_cancel_requested:
             return 'mission cancelled'
 
-        if self.collision:
-            return 'collision warning'
-
         if not self.fresh(self.collision_seen):
             return 'collision monitoring lost'
+
+        # Collision states from collision_watcher.py.
+        if self.collision_state == 'danger':
+            return 'collision warning'
+
+        if self.collision_state == 'tripped':
+            return 'collision intervention triggered'
+
+        if self.collision_state == 'blind':
+            return 'child position unavailable'
+
+        if self.collision_state == 'no_reference':
+            return 'parent position unavailable'
+
+        if self.collision_state != 'idle' and self.collision_state != 'clear':
+            return 'unknown collision state'
 
         if not self.fresh(self.parent_seen):
             return 'parent telemetry lost'
@@ -226,8 +250,18 @@ class Coordinator(Node):
         if not self.fresh(self.child_seen[self.active_child]):
             return 'child telemetry lost'
 
-        if self.child_state[self.active_child] == 'killed':
+        state = self.child_state[self.active_child]
+
+        if state == 'killed':
             return 'child flight terminated'
+
+        # Allow the collision watcher to initialize during mission start.
+        if self.collision_state == 'idle':
+
+            if state == 'mission' or state == 'returning_home':
+
+                if self.phase != 'LAUNCHING' or self.collision_active:
+                    return 'collision monitoring inactive'
 
         return None
 
@@ -246,6 +280,9 @@ class Coordinator(Node):
 
         elif source == 'docking':
             return self.docking_state[child_id]
+
+        elif source == 'collision':
+            return self.collision_state
 
         return None
 
@@ -308,6 +345,7 @@ class Coordinator(Node):
         child_id = self.active_child
 
         self.task_state[child_id] = None
+        self.collision_active = False
 
         self.send(self.command_pub[child_id], 'COMMAND_MISSION_START')
 
@@ -315,6 +353,14 @@ class Coordinator(Node):
 
         if error is not None:
             return error
+
+        # Confirm collision monitoring is active.
+        error = self.wait_for(goal_handle, 'collision', 'clear', 'tripped', 3.0, 'collision monitoring')
+
+        if error is not None:
+            return error
+
+        self.collision_active = True
 
         # TODO (Child mission team): Confirm actual takeoff status.
         error = self.wait_for(goal_handle, 'task', 'todo_airborne', 'todo_failed', 30.0, 'takeoff confirmation')
@@ -347,6 +393,7 @@ class Coordinator(Node):
         self.docking_state[child_id] = None
 
         # TODO (Gauri): Confirm docking command and result states.
+        # Manhattan arrival alone does not confirm physical docking.
         self.send(self.docking_pub[child_id], 'TODO_START')
 
         error = self.wait_for(goal_handle, 'docking', 'todo_docked_and_disarmed', 'todo_failed', 120.0, 'docking')
@@ -372,6 +419,7 @@ class Coordinator(Node):
         self.active_child = child_id
         self.task_state[child_id] = None
         self.docking_state[child_id] = None
+        self.collision_active = False
 
         result = Mission.Result()
         error = None
@@ -463,6 +511,7 @@ class Coordinator(Node):
             with self.lock:
                 self.active_child = None
                 self.reserved = False
+                self.collision_active = False
 
     # Stop mission progression following cancellation or failure.
     def stop_mission(self, child_id):
