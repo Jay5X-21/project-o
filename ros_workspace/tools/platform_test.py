@@ -28,6 +28,10 @@ def load_settings(path, section):
         size=p.get('platform_marker_size', 0.03048),
         offset=p.get('platform_marker_offset', 0.06),
         rotations=p.get('platform_marker_rotations_deg', [0.0, 0.0, 0.0, 0.0]),
+        side_ids=p.get('platform_med_marker_ids', [14, 15]),
+        side_offset=p.get('platform_med_marker_offset', [0.099, 0.09275]),
+        side_size=p.get('platform_med_marker_size', 0.0495),
+        side_rotations=p.get('platform_med_marker_rotations_deg', [0.0, 0.0]),
     )
 
 
@@ -43,12 +47,15 @@ def intrinsics(width, height):
 
 def main():
     s = load_settings(CONFIG, SECTION)
-    layout = aruco.platform_layout(s['ids'], s['offset'], s['rotations'])
+    layout = aruco.add_side_markers(
+        aruco.platform_layout(s['ids'], s['offset'], s['size'], s['rotations']),
+        s['side_ids'], s['side_offset'], s['side_size'], s['side_rotations'])
     detector = aruco.ArucoDetector(s['dictionary'])
     print(f'Layout from {os.path.relpath(CONFIG)} [{SECTION}]:')
-    for name, i in zip(('front', 'right', 'back', 'left'), s['ids']):
-        (x, y), r = layout[i]
-        print(f'  {name:5s} id {i}: x={x:+.3f} y={y:+.3f} rot={r:.0f} deg')
+    names = ['front', 'right', 'back', 'left', 'side front', 'side back']
+    for name, i in zip(names, list(s['ids']) + list(s['side_ids'])):
+        (x, y), r, size = layout[i]
+        print(f'  {name:10s} id {i}: x={x:+.3f} y={y:+.3f} rot={r:.0f} deg size={size * 1000:.1f} mm')
 
     cap = cv2.VideoCapture(CAMERA)
     K = D = None
@@ -68,7 +75,7 @@ def main():
                           (0, 255, 0) if i in layout else (128, 128, 128), 2)
 
         # Estimated platform centre.
-        result = aruco.solve_platform(detections, layout, s['size'], K, D, max_reproj_px=float('inf'))
+        result = aruco.solve_platform(detections, layout, K, D, max_reproj_m=float('inf'))
         if result is not None:
             R, t, _, _ = result
             center_px = cv2.projectPoints(np.zeros((1, 3)), cv2.Rodrigues(R)[0], t, K, D)[0].reshape(2)

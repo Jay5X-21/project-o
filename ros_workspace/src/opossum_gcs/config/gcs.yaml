@@ -50,6 +50,8 @@ mission:
 #   Dictionary DICT_4X4_50. Platform markers 1.2 in, in a plus around the latch:
 #   ids and rotations are listed [front, right, back, left]. A rotation is how far
 #   the marker's top edge is turned clockwise from the nose, seen from above.
+#   Two 49.5 mm markers sit left of the plus, [front, back]; any mix of the six
+#   in view gives a platform fix.
 #   Read them off with: python3 ros_workspace/tools/platform_test.py
 
 parent_vision:
@@ -87,10 +89,12 @@ child_vision:
     platform_marker_size: 0.02794     # 1.2 in
     platform_marker_offset: 0.043488  # platform centre to each marker centre
     platform_marker_rotations_deg: [0.0, 0.0, 0.0, 0.0]   # front, right, back, left (clockwise, from above)
-    platform_med_marker_ids: [14, 15] #top bottom
-    platform_med_marker_offset: [0.099, 0.09275] # horiz, vert
-    platform_med_marker_size: 0.0495 #mm marker size, 49.5mm
-    
+    # Two larger markers left of the plus, one toward the nose and one toward the tail
+    platform_med_marker_ids: [14, 15]               # front, back
+    platform_med_marker_offset: [0.099, 0.09275]    # left of the latch, toward the nose/tail of it
+    platform_med_marker_size: 0.0495                # 49.5 mm
+    platform_med_marker_rotations_deg: [0.0, 0.0]   # front, back (clockwise, from above)
+
     target_marker_id: 10
     target_marker_size: 0.05          # must fit in frame at 5 in: keep under ~0.08 for the Pi cam v2
     publish_debug_image: true

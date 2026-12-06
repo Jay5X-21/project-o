@@ -1027,7 +1027,7 @@ void app_main(void)
     ESP_LOGI(TAG, "CTL topic  : %s",           topic_gcs_control);
     ESP_LOGI(TAG, "State topic: %s",           topic_state);
     ESP_LOGI(TAG, "Takeoff alt: %.1f m",       MISSION_TAKEOFF_ALT_M);
-    ESP_LOGI(TAG, "Hostname   : mach-mind-drone-%d", DRONE_ID);
+    ESP_LOGI(TAG, "Hostname   : drone-%d", DRONE_ID);
     ESP_LOGI(TAG, "Network: phone hotspot via DHCP");
     ESP_LOGI(TAG, "==============================");
 

@@ -55,7 +55,12 @@ class VisionNode(Node):
         platform_ids = p('platform_marker_ids', [0, 1, 2, 3]).value
         platform_offset = p('platform_marker_offset', 0.06).value
         platform_rotations = p('platform_marker_rotations_deg', [0.0, 0.0, 0.0, 0.0]).value
-        self.platform_size = p('platform_marker_size', 0.03048).value
+        platform_size = p('platform_marker_size', 0.03048).value
+        # The two larger markers left of the plus, [front, back]
+        side_ids = p('platform_med_marker_ids', [14, 15]).value
+        side_offset = p('platform_med_marker_offset', [0.099, 0.09275]).value
+        side_size = p('platform_med_marker_size', 0.0495).value
+        side_rotations = p('platform_med_marker_rotations_deg', [0.0, 0.0]).value
 
         self.target_id = p('target_marker_id', 10).value
         self.target_size = p('target_marker_size', 0.05).value
@@ -63,7 +68,13 @@ class VisionNode(Node):
         self.debug = p('publish_debug_image', False).value
 
         self.detector = aruco.ArucoDetector(dictionary)
-        self.layout = aruco.platform_layout(platform_ids, platform_offset, platform_rotations)
+        self.layout = aruco.add_side_markers(
+            aruco.platform_layout(platform_ids, platform_offset, platform_size, platform_rotations),
+            side_ids, side_offset, side_size, side_rotations)
+        if self.detect_platform:
+            self.get_logger().info('Platform markers: ' + ', '.join(
+                f'{i} ({size * 1000:.1f} mm at x={x:+.3f} y={y:+.3f})'
+                for i, ((x, y), _, size) in self.layout.items()))
         self.r_body_cam, self.t_body_cam = camera_mount(camera_yaw_deg, camera_offset)
         self.frame_id = f'{self.drone}/local'
         self.bridge = CvBridge()
@@ -131,7 +142,7 @@ class VisionNode(Node):
         axes = []
 
         if self.detect_platform:
-            result = aruco.solve_platform(detections, self.layout, self.platform_size, self.K, self.D)
+            result = aruco.solve_platform(detections, self.layout, self.K, self.D)
             if result is not None:
                 R, t, used, _ = result
                 center = to_local.point(t)

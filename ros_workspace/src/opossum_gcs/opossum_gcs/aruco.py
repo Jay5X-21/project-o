@@ -32,17 +32,39 @@ def marker_corners(size, center=(0.0, 0.0), rotation_deg=0.0):
     return np.hstack([xy, np.zeros((4, 1))])
 
 
-def platform_layout(ids, offset, rotations_deg=(0.0, 0.0, 0.0, 0.0)):
+def platform_layout(ids, offset, size, rotations_deg=(0.0, 0.0, 0.0, 0.0)):
     """Plus-pattern layout: ids and rotations_deg are [front, right, back, left].
 
     Marker centres sit `offset` metres from the platform centre (the latch).
     Each rotation is how far that marker's top edge is turned clockwise
     from the nose, seen from above: the "Rot" that tools/platform_test.py
     prints when the platform is held with its nose toward the top of the image.
-    Returns {marker_id: ((x, y), rotation_deg)}.
+    Platform frame: x = right, y = nose, origin at the latch.
+    Returns {marker_id: ((x, y), rotation_deg, size)}.
     """
     centers = [(0.0, offset), (offset, 0.0), (0.0, -offset), (-offset, 0.0)]
-    return {int(i): (c, float(r)) for i, c, r in zip(ids, centers, rotations_deg)}
+    return {int(i): (c, float(r), float(size)) for i, c, r in zip(ids, centers, rotations_deg)}
+
+
+def add_side_markers(layout, ids, offset, size, rotations_deg=(0.0, 0.0)):
+    """A copy of `layout` plus the pair of larger markers left of the plus.
+
+    ids and rotations_deg are [front, back]. offset is [left, along]: both
+    centres sit offset[0] metres left of the latch (-x), the front one
+    offset[1] metres toward the nose (+y) and the back one as far toward
+    the tail. Rotations as in platform_layout.
+    """
+    left, along = (float(v) for v in offset)
+    centers = [(-left, along), (-left, -along)]
+    ids = [int(i) for i in ids]
+    clash = sorted(set(ids) & set(layout))
+    if clash or len(set(ids)) != len(ids):
+        raise ValueError(f'side marker ids {ids} must differ from each other '
+                         f'and from the plus ids {sorted(layout)}')
+    out = dict(layout)
+    for i, c, r in zip(ids, centers, rotations_deg):
+        out[i] = (c, float(r), float(size))
+    return out
 
 
 class ArucoDetector:
@@ -73,9 +95,10 @@ def solve_marker(image_corners, size, K, D):
     return cv2.Rodrigues(rvec)[0], tvec.reshape(3)
 
 
-def solve_platform(detections, layout, size, K, D, max_reproj_m=0.005):
+def solve_platform(detections, layout, K, D, max_reproj_m=0.005):
     """Pose of the platform frame in the camera frame using every visible
-    platform marker at once -> (R, t, used_ids, reproj_err_px) or None.
+    platform marker at once, of any size -> (R, t, used_ids, reproj_err_px)
+    or None. `layout` is from platform_layout / add_side_markers.
 
     A large reprojection error with several markers in view usually means a
     marker's rotation or position in the layout is wrong. The limit is in
@@ -86,7 +109,8 @@ def solve_platform(detections, layout, size, K, D, max_reproj_m=0.005):
     used = [i for i in detections if i in layout]
     if not used:
         return None
-    obj = np.vstack([marker_corners(size, *layout[i]) for i in used])
+    obj = np.vstack([marker_corners(size, center, rotation)
+                     for center, rotation, size in (layout[i] for i in used)])
     img = np.vstack([detections[i] for i in used])
 
     ok, rvec, tvec = cv2.solvePnP(obj, img, K, D, flags=cv2.SOLVEPNP_IPPE)
