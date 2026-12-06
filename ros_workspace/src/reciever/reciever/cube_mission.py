@@ -1,218 +1,220 @@
 #!/usr/bin/env python3
-"""Hover test: take off, hover HOVER_HEIGHT above the launch point for
-HOVER_TIME seconds, then land in place.
+"""Out-and-back test: take off from the platform, fly OUT_DISTANCE in +X
+(North), come back, and land on the platform guided by its tags.
 
-The firmware's takeoff always climbs toward its own MISSION_TAKEOFF_ALT_M
-(1.5 m) for ~6.5 s before it follows GCS setpoints, so the drone goes up
-first and then settles down to HOVER_HEIGHT.
+Run child_vision first (ros2 launch opossum_gcs vision.launch.py): the landing
+uses its platform fixes on /gcs/vision/drone_1/platform.
+
+Positions are PX4 local coordinates: X = North, Y = East, Z positive UP. The
+firmware climbs to 1.5 m on its own after COMMAND_MISSION_START, then follows
+our setpoints. Local z comes from the downward rangefinder, so over the
+platform z minus the launch z (read while docked) is the height above the
+docked position.
+
+Landing: the tag fixes steer the setpoint over the platform centre, and it only
+comes down while the drone is within ALIGN_TOLERANCE of it. Below BLIND_HEIGHT
+the markers leave the camera frame, so the last fix is used. At CUT_HEIGHT
+above the docked height the motors are cut (COMMAND_KILL, a force disarm: a
+plain disarm is refused while PX4 thinks it's flying).
 """
 
+import math
 import signal
 import time
+
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
-from std_msgs.msg import String
 from geometry_msgs.msg import PoseStamped, Vector3
+from std_msgs.msg import String
+
+OUT_DISTANCE = 1.0      # m in +X (North)
+FLY_HEIGHT = 1.0        # m above the launch point
+TAKEOFF_WAIT = 7.0      # s, the firmware's own climb
+REACH_TOLERANCE = 0.1   # m
+LEG_TIMEOUT = 15.0      # s per leg before moving on anyway
+
+SEARCH_HEIGHT = 0.6     # m, where to wait for a fix: the 1.2 in tags are too small from higher
+DESCENT_RATE = 0.15     # m/s
+MAX_XY_SPEED = 0.3      # m/s, setpoint slew toward the platform centre
+ALIGN_TOLERANCE = 0.05  # m, only descend (and cut) while this close to the platform centre
+FRESH_AGE = 0.5         # s, an older fix doesn't count as seeing the platform
+BLIND_HEIGHT = 0.12     # m, below this the markers leave the frame: finish on the last fix
+CUT_HEIGHT = 0.03       # m above the docked height at which the motors are cut
+SINK = 0.1              # m, how far below the docked height the setpoint may go (ground effect)
+LAND_TIMEOUT = 45.0     # s, PX4 land in place (COMMAND_ELAND) if not down by then
+RATE = 10.0             # Hz
 
 
-# MISSION CONFIGURATION
-# Positions are PX4 local coordinates: X = North, Y = East (meters),
-# Z positive UP (px4 has the opposite). The hover point is relative to
-# wherever the drone is when the script starts.
-
-HOVER_HEIGHT = 0.5      # m above the launch point
-HOVER_TIME = 5.0        # s, counted from when the drone reaches HOVER_HEIGHT
-REACH_TOLERANCE = 0.1   # m, how close in height counts as reached
-REACH_TIMEOUT = 15.0    # s, land anyway if HOVER_HEIGHT isn't reached by then
-
-POSITION_TIMEOUT = 5.0  # s to wait for /drone_1/position before giving up
-TAKEOFF_WAIT = 6.0
-PUBLISH_RATE = 10.0
-
-
-class HoverMission(Node):
+class CubeMission(Node):
 
     def __init__(self):
-        super().__init__('hover_mission')
-
-        self.command_pub = self.create_publisher(
-            String,
-            '/gcs/drone_1/command',
-            10
-        )
-
-        self.control_pub = self.create_publisher(
-            PoseStamped,
-            '/gcs/drone_1/control',
-            10
-        )
-
-        self.state = 'unknown'
+        super().__init__('cube_mission')
+        self.command_pub = self.create_publisher(String, '/gcs/drone_1/command', 10)
+        self.control_pub = self.create_publisher(PoseStamped, '/gcs/drone_1/control', 10)
+        self.create_subscription(String, '/drone_1/state', self.on_state, 10)
+        # Position is published best-effort: a reliable subscription never matches it.
+        self.create_subscription(Vector3, '/drone_1/position', self.on_position,
+                                 qos_profile_sensor_data)
+        self.create_subscription(PoseStamped, '/gcs/vision/drone_1/platform',
+                                 self.on_platform, 10)
+        self.state = None
         self.position = None
+        self.platform = None        # platform centre (N, E) from the last tag fix
+        self.platform_time = None   # time.monotonic() of that fix
 
-        self.state_sub = self.create_subscription(
-            String,
-            '/drone_1/state',
-            self.state_callback,
-            10
-        )
-
-        self.position_sub = self.create_subscription(
-            Vector3,
-            '/drone_1/position',
-            self.position_callback,
-            10
-        )
-
-    def state_callback(self, msg):
+    def on_state(self, msg):
         self.state = msg.data
 
-    def position_callback(self, msg):
+    def on_position(self, msg):
         self.position = (msg.x, msg.y, msg.z)
 
+    def on_platform(self, msg):
+        self.platform = (msg.pose.position.x, msg.pose.position.y)
+        self.platform_time = time.monotonic()
+
     def send_command(self, command):
-        msg = String()
-        msg.data = command
-        self.command_pub.publish(msg)
-        self.get_logger().info(f'Sent command: {command}')
+        self.command_pub.publish(String(data=command))
+        self.get_logger().info(f'Sent {command}')
 
-    def disarm(self):
-        self.get_logger().warning('Ctrl-C: sending COMMAND_DISARM')
-        msg = String()
-        msg.data = 'COMMAND_DISARM'
-        # Repeat it: the process exits right after, and a single message can
-        # be dropped before it reaches the drone.
-        for _ in range(3):
-            self.command_pub.publish(msg)
-            time.sleep(0.1)
-
-    def send_position(self, x, y, z):
+    def send_setpoint(self, x, y, z):
         msg = PoseStamped()
-
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'px4_local_ned'
-
-        msg.pose.position.x = float(x)
-        msg.pose.position.y = float(y)
-        msg.pose.position.z = float(z)
-
-        # Identity quaternion: yaw = 0
-        msg.pose.orientation.x = 0.0
-        msg.pose.orientation.y = 0.0
-        msg.pose.orientation.z = 0.0
-        msg.pose.orientation.w = 1.0
-
+        msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = float(x), float(y), float(z)
+        msg.pose.orientation.w = 1.0    # yaw = 0 (North)
         self.control_pub.publish(msg)
 
-    def wait_for(self, condition, timeout):
-        start = time.monotonic()
+    def step(self):
+        """Process callbacks for one control period. spin_once returns after
+        each message, and position arrives at 50 Hz."""
+        end = time.monotonic() + 1.0 / RATE
+        while (left := end - time.monotonic()) > 0:
+            rclpy.spin_once(self, timeout_sec=left)
 
-        while rclpy.ok():
-            rclpy.spin_once(self, timeout_sec=0.1)
-
+    def wait_until(self, condition, timeout):
+        end = time.monotonic() + timeout
+        while rclpy.ok() and time.monotonic() < end:
+            self.step()
             if condition():
                 return True
-
-            if time.monotonic() - start > timeout:
-                return False
-
         return False
 
-    def hold(self, target, duration, until=lambda: False, check_state=True):
-        """Stream target for up to duration seconds. Returns True as soon as
-        until() is true; returns False on timeout or if the drone leaves the
-        mission state."""
+    def fly(self, target, duration, stop_when_reached=True):
+        """Stream target for up to duration s. False if the drone left 'mission'."""
         end = time.monotonic() + duration
-
         while rclpy.ok() and time.monotonic() < end:
-            if check_state and self.state != 'mission':
+            self.send_setpoint(*target)
+            self.step()
+            if self.state != 'mission':
                 return False
-            if until():
+            if stop_when_reached and math.dist(self.position, target) < REACH_TOLERANCE:
                 return True
+        return True
 
-            self.send_position(*target)
-            rclpy.spin_once(self, timeout_sec=0.05)
-            time.sleep(1.0 / PUBLISH_RATE)
+    def land(self, hx, hy, hz):
+        """Tag-guided descent onto the platform, then cut the motors.
+        False if the drone left 'mission'."""
+        log = self.get_logger()
+        sp = [hx, hy, hz + FLY_HEIGHT]
+        start = last = time.monotonic()
+        while rclpy.ok() and last - start < LAND_TIMEOUT:
+            now = time.monotonic()
+            dt, last = now - last, now
+            x, y, z = self.position
+            height = z - hz
+            fresh = self.platform_time is not None and now - self.platform_time < FRESH_AGE
 
-        return False
+            if fresh or (self.platform is not None and height < BLIND_HEIGHT):
+                px, py = self.platform
+                error = math.hypot(x - px, y - py)
+                if height < CUT_HEIGHT and error < ALIGN_TOLERANCE:
+                    log.info(f'{height:.3f} m above docked, {error:.3f} m off centre: '
+                             'cutting the motors')
+                    for _ in range(3):
+                        self.send_command('COMMAND_KILL')
+                        time.sleep(0.1)
+                    return True
+                # Steer over the platform centre; come down only while centred,
+                # or the platform can slide out of the shrinking view.
+                dx, dy = px - sp[0], py - sp[1]
+                k = min(1.0, MAX_XY_SPEED * dt / max(math.hypot(dx, dy), 1e-9))
+                sp[0] += k * dx
+                sp[1] += k * dy
+                if error < ALIGN_TOLERANCE:
+                    sp[2] = max(sp[2] - DESCENT_RATE * dt, hz - SINK)
+                log.info(f'{"tags" if fresh else "blind"}: height {height:.3f} m, '
+                         f'off centre {error:.3f} m', throttle_duration_sec=1.0)
+            else:
+                # No platform in view: go to SEARCH_HEIGHT (down, or back up if
+                # the fix was lost lower) and wait for one.
+                step = DESCENT_RATE * dt
+                sp[2] += max(-step, min(step, hz + SEARCH_HEIGHT - sp[2]))
+                log.info(f'No platform fix, height {height:.2f} m: looking',
+                         throttle_duration_sec=1.0)
 
-    def left_mission(self):
-        if self.state != 'mission':
-            self.get_logger().error(f'Drone left mission state: {self.state}')
-            return True
-        return False
+            self.send_setpoint(*sp)
+            self.step()
+            if self.state != 'mission':
+                return False
 
-    def run_mission(self):
-        # Give ROS time to connect, and get the launch point.
-        self.get_logger().info('Waiting for ROS connections and drone position...')
-        self.wait_for(lambda: False, 2.0)
-        if not self.wait_for(lambda: self.position is not None, POSITION_TIMEOUT):
-            self.get_logger().error(
-                'No /drone_1/position received. Mission aborted.')
-            return
-
-        home_x, home_y, home_z = self.position
-        target = (home_x, home_y, home_z + HOVER_HEIGHT)
-        self.get_logger().info(
-            f'Launch point N={home_x:.2f} E={home_y:.2f} U={home_z:.2f}; '
-            f'hover target U={target[2]:.2f}')
-
-        # 1. ARM / prepare PX4
-        self.send_command('COMMAND_ARM')
-        self.get_logger().info('Waiting for state: armed')
-        if not self.wait_for(lambda: self.state == 'armed', 10.0):
-            self.get_logger().error('ARM timeout. Mission aborted.')
-            return
-
-        # 2. Take off. The firmware climbs on its own first; stream the hover
-        # setpoint the whole time so it's used as soon as the firmware hands over.
-        self.send_command('COMMAND_MISSION_START')
-        self.get_logger().info('Taking off...')
-        self.hold(target, TAKEOFF_WAIT, check_state=False)
-        if self.left_mission():
-            return
-
-        # 3. Settle at the hover height.
-        self.get_logger().info(f'Moving to {HOVER_HEIGHT:.2f} m above launch')
-        reached = self.hold(
-            target, REACH_TIMEOUT,
-            until=lambda: abs(self.position[2] - target[2]) < REACH_TOLERANCE)
-        if self.left_mission():
-            return
-
-        # 4. Hover.
-        if reached:
-            self.get_logger().info(f'Hovering for {HOVER_TIME:.1f} s')
-            self.hold(target, HOVER_TIME)
-            if self.left_mission():
-                return
-        else:
-            self.get_logger().warning(
-                f'Did not reach {HOVER_HEIGHT:.2f} m within '
-                f'{REACH_TIMEOUT:.0f} s, landing')
-
-        # 5. Land in place.
-        self.get_logger().info('Landing.')
+        log.warning(f'Not down on the platform after {LAND_TIMEOUT:.0f} s: PX4 land in place')
         self.send_command('COMMAND_ELAND')
+        return True
+
+    def run(self):
+        log = self.get_logger()
+        if not self.wait_until(lambda: self.position is not None, 5.0):
+            log.error('No /drone_1/position. Aborted.')
+            return
+        hx, hy, hz = self.position
+        home = (hx, hy, hz + FLY_HEIGHT)
+        out = (hx + OUT_DISTANCE, hy, hz + FLY_HEIGHT)
+        log.info(f'Launch point N={hx:.2f} E={hy:.2f} U={hz:.2f}')
+
+        self.send_command('COMMAND_ARM')
+        if not self.wait_until(lambda: self.state == 'armed', 10.0):
+            log.error('ARM timeout. Aborted.')
+            return
+
+        self.send_command('COMMAND_MISSION_START')
+        if not self.wait_until(lambda: self.state == 'mission', 5.0):
+            log.error(f'MISSION_START refused, state: {self.state}. Aborted.')
+            return
+
+        steps = [
+            ('Takeoff', home, TAKEOFF_WAIT, False),
+            (f'Out {OUT_DISTANCE:.1f} m in +X', out, LEG_TIMEOUT, True),
+            ('Back over the platform', home, LEG_TIMEOUT, True),
+        ]
+        for name, target, duration, stop_when_reached in steps:
+            log.info(name)
+            if not self.fly(target, duration, stop_when_reached):
+                log.error(f'Drone left mission state: {self.state}. Aborted.')
+                return
+
+        log.info('Landing on the platform')
+        if not self.land(hx, hy, hz):
+            log.error(f'Drone left mission state: {self.state}. Aborted.')
 
 
 def main():
     # No rclpy signal handler: it would shut down the context on Ctrl-C
-    # before we get the chance to publish the disarm command.
+    # before the disarm command is published.
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-
-    node = HoverMission()
-
+    node = CubeMission()
     try:
-        node.run_mission()
+        node.run()
     except KeyboardInterrupt:
-        # Don't let a second Ctrl-C cut the disarm short.
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-        node.disarm()
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # don't let a second Ctrl-C cut it short
+        node.get_logger().warning('Ctrl-C: sending COMMAND_DISARM')
+        for _ in range(3):
+            node.command_pub.publish(String(data='COMMAND_DISARM'))
+            time.sleep(0.1)
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':
