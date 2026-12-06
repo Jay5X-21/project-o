@@ -98,13 +98,14 @@ def marker_object_points(marker_id):
     return corners
 
 
-def rotation_matrix_to_quaternion(R):
+def rotation_matrix_to_quaternion(rot_matrix):
     """
     Convert 3x3 rotation matrix to ROS quaternion.
     Returns x, y, z, w.
     """
     #Stolen from Lab5 refrence that if this breaks
-    r = R.from_matrix(R)
+    # (argument renamed so it no longer hides scipy's Rotation, imported as R)
+    r = R.from_matrix(rot_matrix)
     q = r.as_quat()
     return q[0], q[1], q[2], q[3] #x, y, z, w
 
