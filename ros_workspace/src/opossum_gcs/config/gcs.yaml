@@ -83,10 +83,14 @@ child_vision:
     camera_offset: [0.0, 0.0335788 , 0.0]
     dictionary: DICT_4X4_50
     detect_platform: true
-    platform_marker_ids: [2 , 6, 3, 5] # front, right, back, left (clockwise, from above)
+    platform_marker_ids: [2, 4, 3, 6] # front, right, back, left (clockwise, from above)
     platform_marker_size: 0.02794     # 1.2 in
     platform_marker_offset: 0.043488  # platform centre to each marker centre
-    platform_marker_rotations_deg: [90.0, 180.0, 270.0, 270.0]   # front, right, back, left (clockwise, from above)
+    platform_marker_rotations_deg: [0.0, 0.0, 0.0, 0.0]   # front, right, back, left (clockwise, from above)
+    platform_med_marker_ids: [14, 15] #top bottom
+    platform_med_marker_offset: [0.099, 0.09275] # horiz, vert
+    platform_med_marker_size: 0.0495 #mm marker size, 49.5mm
+    
     target_marker_id: 10
     target_marker_size: 0.05          # must fit in frame at 5 in: keep under ~0.08 for the Pi cam v2
     publish_debug_image: true

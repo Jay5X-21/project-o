@@ -198,9 +198,23 @@ class VisionNode(Node):
             # cv2.drawFrameAxes only draws into the unrotated image: project and draw here
             obj = np.array([[0, 0, 0], [length, 0, 0], [0, length, 0], [0, 0, length]], dtype=np.float64)
             px, _ = cv2.projectPoints(obj, cv2.Rodrigues(R)[0], t, self.K, self.D)
-            o, x, y, z = (tuple(int(round(v)) for v in p) for p in to_view(px))
-            for end, colour in ((x, (0, 0, 255)), (y, (0, 255, 0)), (z, (255, 0, 0))):
-                cv2.line(img, o, end, colour, 3)
+            view = to_view(px)
+            # Up close an axis tip can sit beside or behind the lens. The
+            # distortion model then sends it towards infinity (cv2.line rejects
+            # it) or somewhere meaningless: draw only points within ~56 degrees
+            # of the optical axis, and clamp to a range cv2.line accepts.
+            cam = obj @ R.T + t
+            drawable = ((cam[:, 2] > 1e-6)
+                        & (np.hypot(cam[:, 0], cam[:, 1]) < 1.5 * cam[:, 2])
+                        & np.isfinite(view).all(axis=1))
+            if not drawable[0]:
+                continue
+            o, x, y, z = (tuple(int(round(v)) for v in p) for p in np.clip(view, -10000, 10000))
+            for end, ok, colour in ((x, drawable[1], (0, 0, 255)),
+                                    (y, drawable[2], (0, 255, 0)),
+                                    (z, drawable[3], (255, 0, 0))):
+                if ok:
+                    cv2.line(img, o, end, colour, 3)
         self.debug_pub.publish(self.bridge.cv2_to_imgmsg(img, encoding='bgr8'))
 
 
