@@ -1,1 +1,0 @@
-# Manages each child's mission from launch through task execution and return.
