@@ -102,6 +102,7 @@ platform_servo:
                                 #   ~17 px wide here, too small to detect from the 1.5 m takeoff height
     arm_timeout: 10.0
     takeoff_time: 7.0           # drone firmware climbs for ~6.5 s before taking GCS setpoints
+    hold_time: 4.0              # s at search_height over the launch point before servoing
     max_xy_speed: 0.3           # setpoint slew limits (m/s)
     max_z_speed: 0.15
     align_tolerance: 0.08       # only descend while horizontally within this of the hover point
@@ -111,3 +112,13 @@ platform_servo:
     fresh_age: 0.5              # no fix for this long: hold the setpoint
     lost_timeout: 2.0           # no fix for this long: climb back to search_height
     stop_command: COMMAND_ELAND # sent on Ctrl-C once flying (COMMAND_DISARM to cut the motors)
+
+# RViz view of the child (ros2 launch opossum_rviz rviz.launch.py). Drawn in "map",
+# South-East-Up like reciever/drone_pose_visualizer.
+viz:
+  ros__parameters:
+    drone: drone_1
+    drone_size: 0.2                   # motor to motor, diagonal
+    platform_size: 0.135              # width of the drawn platform plate
+    fresh_age: 0.5                    # platform/task fixes older than this are drawn grey
+    path_length: 3000                 # flight path poses kept (one per cm moved)

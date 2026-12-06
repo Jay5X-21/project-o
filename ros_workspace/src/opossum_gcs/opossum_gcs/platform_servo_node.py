@@ -9,15 +9,19 @@ servo.py). Ctrl-C sends `stop_command` (land in place by default); before
 takeoff it disarms instead.
 
 Run it together with child_vision:
+    ros2 launch opossum_gcs vision.launch.py
     ros2 launch opossum_gcs platform_servo.launch.py
 
 Subscribes
+    /gcs/servo/<drone>/takeoff    Empty
     /gcs/vision/<drone>/platform  PoseStamped  from vision_node
     /<drone>/position, /<drone>/attitude, /<drone>/state
 Publishes
     /gcs/<drone>/command          String       COMMAND_ARM, COMMAND_MISSION_START, ...
     /gcs/<drone>/control          PoseStamped  setpoint N, E, Up + yaw
-    /gcs/servo/<drone>/error      Vector3      drone minus hover point (N, E, Up)
+    /gcs/servo/<drone>/status     String       phase, as above
+    /gcs/servo/<drone>/error      Vector3      drone minus hover point (N, E, Up), while servoing
+    /gcs/servo/<drone>/target     PoseStamped  hover point (filtered platform centre + hover_height)
 """
 
 import signal
@@ -30,10 +34,15 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
 from geometry_msgs.msg import PoseStamped, Vector3
-from std_msgs.msg import String
+from std_msgs.msg import Empty, String
 
 from opossum_gcs.geometry import yaw_to_quaternion
 from opossum_gcs.servo import PlatformServo, SERVO
+
+WAIT, READY, ARMING, TAKEOFF, HOLD, RUNNING = 'wait', 'ready', 'arming', 'takeoff', 'hold', 'servo'
+FLYING = (TAKEOFF, HOLD, RUNNING)
+TELEMETRY_TIMEOUT = 1.0     # s without /<drone>/position before the drone counts as gone
+STATUS_PERIOD = 0.5         # s between repeats of an unchanged status
 
 
 class PlatformServoNode(Node):
@@ -46,9 +55,10 @@ class PlatformServoNode(Node):
         rate_hz = p('rate_hz', 20.0).value
         self.arm_timeout = p('arm_timeout', 10.0).value
         self.takeoff_time = p('takeoff_time', 7.0).value
+        self.hold_time = p('hold_time', 4.0).value
         self.hover_tolerance = p('hover_tolerance', 0.05).value
         self.stop_command = p('stop_command', 'COMMAND_ELAND').value
-        self.servo = PlatformServo(
+        self.servo_params = dict(
             hover_height=p('hover_height', 0.3).value,
             search_height=p('search_height', 0.6).value,
             max_xy_speed=p('max_xy_speed', 0.3).value,
@@ -60,40 +70,71 @@ class PlatformServoNode(Node):
             lost_timeout=p('lost_timeout', 2.0).value,
         )
 
+        self.servo = None           # a fresh PlatformServo for every flight
         self.position = None
+        self.position_time = None
         self.yaw = None
         self.state = None
         self.hold_yaw = 0.0
-        self.phase = 'wait'
+        self.hold_point = None
+        self.phase = WAIT
         self.phase_start = 0.0
+        self.wait_reason = 'no telemetry'
         self.mode = None
         self.settled = False
-        self.done = False
+        self.status = None
+        self.status_time = 0.0
 
         d = self.drone
+        self.create_subscription(Empty, f'/gcs/servo/{d}/takeoff', self.on_takeoff, 10)
         self.create_subscription(PoseStamped, f'/gcs/vision/{d}/platform', self.on_platform, 10)
         self.create_subscription(Vector3, f'/{d}/position', self.on_position, qos_profile_sensor_data)
         self.create_subscription(Vector3, f'/{d}/attitude', self.on_attitude, qos_profile_sensor_data)
         self.create_subscription(String, f'/{d}/state', self.on_state, 10)
         self.command_pub = self.create_publisher(String, f'/gcs/{d}/command', 10)
         self.control_pub = self.create_publisher(PoseStamped, f'/gcs/{d}/control', 10)
+        self.status_pub = self.create_publisher(String, f'/gcs/servo/{d}/status', 10)
         self.error_pub = self.create_publisher(Vector3, f'/gcs/servo/{d}/error', 10)
+        self.target_pub = self.create_publisher(PoseStamped, f'/gcs/servo/{d}/target', 10)
 
         self.create_timer(1.0 / rate_hz, self.tick)
         self.get_logger().info(
-            f'Servo {d} to {self.servo.hover_height:.2f} m above the platform centre')
+            f'Servo {d} to {self.servo_params["hover_height"]:.2f} m above the platform centre. '
+            f'Waiting for /gcs/servo/{d}/takeoff')
 
     # ---------------------------------------------------------------- inputs
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9
 
+    def on_takeoff(self, _msg):
+        log = self.get_logger()
+        if self.phase != READY:
+            log.warn(f'Takeoff ignored: phase is "{self.phase}" ({self.status}), needs "ready"')
+            return
+        now = self.now()
+        # The child is on the platform: its launch point is where to look.
+        self.hold_yaw = self.yaw
+        self.servo = PlatformServo(**self.servo_params)
+        self.servo.start(self.position, now)
+        self.hold_point = self.servo.setpoint.copy()
+        self.mode = None
+        self.settled = False
+        n, e, u = self.position
+        log.info(f'Takeoff: launch point N={n:.2f} E={e:.2f} U={u:.2f}, '
+                 f'will hold {self.servo.search_height:.2f} m above it')
+        self.send_command('COMMAND_ARM')
+        self.set_phase(ARMING, now)
+
     def on_platform(self, msg):
+        if self.servo is None:
+            return
         p = msg.pose.position
         self.servo.add_fix((p.x, p.y, p.z), Time.from_msg(msg.header.stamp).nanoseconds * 1e-9)
 
     def on_position(self, msg):
         self.position = np.array([msg.x, msg.y, msg.z])
+        self.position_time = self.now()
 
     def on_attitude(self, msg):
         self.yaw = msg.z
@@ -112,27 +153,49 @@ class PlatformServoNode(Node):
             self.command_pub.publish(msg)
         self.get_logger().info(f'Sent {command}')
 
-    def send_setpoint(self, sp):
+    def pose_msg(self, point, yaw):
         msg = PoseStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = f'{self.drone}/local'
-        msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = (float(v) for v in sp)
+        msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = (float(v) for v in point)
         o = msg.pose.orientation
-        o.x, o.y, o.z, o.w = yaw_to_quaternion(self.hold_yaw)
-        self.control_pub.publish(msg)
+        o.x, o.y, o.z, o.w = yaw_to_quaternion(yaw)
+        return msg
+
+    def send_setpoint(self, sp):
+        self.control_pub.publish(self.pose_msg(sp, self.hold_yaw))
+
+    def publish_status(self, now):
+        if self.phase == WAIT:
+            status = f'wait: {self.wait_reason}'
+        elif self.phase == RUNNING:
+            if self.settled:
+                status = 'servo: holding'
+            elif self.servo.mode == SERVO:
+                status = 'servo: tracking'
+            else:
+                status = 'servo: search'
+        else:
+            status = self.phase
+        if status != self.status or now - self.status_time >= STATUS_PERIOD:
+            self.status, self.status_time = status, now
+            self.status_pub.publish(String(data=status))
 
     def stop(self):
         """Ctrl-C: land if flying, disarm if only armed."""
-        if self.phase == 'arming':
+        if self.phase == ARMING:
             self.send_command('COMMAND_DISARM', repeat=3)
-        elif self.phase in ('takeoff', 'servo'):
+        elif self.phase in FLYING:
             self.send_command(self.stop_command, repeat=3)
 
-    def finish(self, error=None):
-        if error:
-            self.get_logger().error(error)
-        self.phase = 'done'
-        self.done = True
+    def set_phase(self, phase, now):
+        self.phase, self.phase_start = phase, now
+        self.publish_status(now)
+
+    def end_flight(self, now, message, error=True):
+        log = self.get_logger()
+        (log.error if error else log.warn)(message)
+        self.set_phase(WAIT, now)
 
     # ------------------------------------------------------------ main loop
 
@@ -140,45 +203,74 @@ class PlatformServoNode(Node):
         now = self.now()
         log = self.get_logger()
 
-        if self.phase == 'wait':
-            if self.position is None or self.yaw is None or self.state != 'disarmed':
-                log.warn(f'Waiting for {self.drone} telemetry and state "disarmed" '
-                         f'(state: {self.state})', throttle_duration_sec=5.0)
+        if self.phase in (WAIT, READY):
+            if self.position_time is None or self.yaw is None:
+                self.wait_reason = 'no telemetry'
+            elif now - self.position_time > TELEMETRY_TIMEOUT:
+                self.wait_reason = 'telemetry lost'
+            elif self.state != 'disarmed':
+                self.wait_reason = f'drone is {self.state or "silent"}, needs disarmed'
+            else:
+                if self.phase == WAIT:
+                    log.info(f'{self.drone} disarmed with telemetry: ready for takeoff')
+                self.phase = READY
+                self.publish_status(now)
                 return
-            # The child is on the platform: its launch point is where to look.
-            self.hold_yaw = self.yaw
-            self.servo.start(self.position, now)
-            n, e, u = self.position
-            log.info(f'Launch point N={n:.2f} E={e:.2f} U={u:.2f}')
-            self.send_command('COMMAND_ARM')
-            self.phase, self.phase_start = 'arming', now
+            if self.phase == READY:
+                log.warn(f'Not ready: {self.wait_reason}')
+            self.phase = WAIT
+            log.info(f'Waiting: {self.wait_reason}', throttle_duration_sec=5.0)
 
-        elif self.phase == 'arming':
+        elif self.phase == ARMING:
             if self.state == 'armed':
                 self.send_command('COMMAND_MISSION_START')
-                self.phase, self.phase_start = 'takeoff', now
+                self.set_phase(TAKEOFF, now)
+            elif self.state in ('landing', 'killed'):
+                self.end_flight(now, f'Arming stopped, drone state: {self.state}')
             elif now - self.phase_start > self.arm_timeout:
-                self.finish('ARM timeout, aborting')
+                self.send_command('COMMAND_DISARM', repeat=3)
+                self.end_flight(now, 'ARM timeout, disarmed')
 
-        elif self.phase == 'takeoff':
-            # The firmware climbs on its own first; stream the search point so
+        elif self.phase == TAKEOFF:
+            if self.state not in ('armed', 'mission'):   # e-landed or killed mid-climb
+                self.end_flight(now, f'Takeoff stopped, drone state: {self.state}')
+                return
+            # The firmware climbs on its own first; stream the hold point so
             # it is used as soon as the firmware hands over.
-            self.send_setpoint(self.servo.setpoint)
+            self.send_setpoint(self.hold_point)
             if now - self.phase_start > self.takeoff_time:
-                if self.state != 'mission':
-                    if self.state == 'armed':  # MISSION_START was refused
-                        self.send_command('COMMAND_DISARM', repeat=3)
-                    self.finish(f'Takeoff failed, drone state: {self.state}')
+                if self.state != 'mission':     # MISSION_START was refused
+                    self.send_command('COMMAND_DISARM', repeat=3)
+                    self.end_flight(now, f'Takeoff failed, drone state: {self.state}')
                     return
-                log.info('Takeoff done, looking for the platform')
-                self.phase = 'servo'
+                log.info(f'Takeoff done, holding over the launch point for {self.hold_time:.0f} s')
+                self.set_phase(HOLD, now)
 
-        elif self.phase == 'servo':
+        elif self.phase == HOLD:
             if self.state != 'mission':
-                self.finish(f'Drone left mission state: {self.state}')
+                self.end_flight(now, f'Drone left mission state: {self.state}', error=False)
+                return
+            if now - self.phase_start > self.hold_time:
+                log.info('Hold done, starting the servo')
+                self.set_phase(RUNNING, now)
+                return
+            self.send_setpoint(self.hold_point)
+            self.publish_target()
+
+        elif self.phase == RUNNING:
+            if self.state != 'mission':
+                self.end_flight(now, f'Drone left mission state: {self.state}', error=False)
                 return
             self.send_setpoint(self.servo.update(now, self.position))
+            self.publish_target()
             self.report(now)
+
+        self.publish_status(now)
+
+    def publish_target(self):
+        target = self.servo.hover_point()
+        if target is not None:
+            self.target_pub.publish(self.pose_msg(target, self.hold_yaw))
 
     def report(self, now):
         log = self.get_logger()
@@ -216,7 +308,7 @@ def main():
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = PlatformServoNode()
     try:
-        while rclpy.ok() and not node.done:
+        while rclpy.ok():
             rclpy.spin_once(node, timeout_sec=0.1)
     except KeyboardInterrupt:
         signal.signal(signal.SIGINT, signal.SIG_IGN)  # don't let a second Ctrl-C cut it short
