@@ -1,0 +1,22 @@
+# Settings for the child vs parent collision watcher.
+#   python3 collision_watcher.py --ros-args --params-file collision_watcher.yaml
+# Keep the decimal point on floats (1.0, not 1) or ROS refuses to start the node.
+collision_watcher:
+  ros__parameters:
+    parent: drone_1
+    child: drone_2
+    action: COMMAND_DISARM      # PX4 may refuse a plain disarm in the air; COMMAND_KILL forces it
+    watch_states: [mission, returning_home]
+    platform_topic: /gcs/vision/drone_2/platform   # platform center in the child's frame (optional)
+    rate_hz: 20.0
+    confirm_ticks: 3            # dangerous readings in a row before acting
+    repeat: 5                   # times the action is sent
+    fresh_age: 0.5
+    docked_max_height: 0.10     # child height that counts as sitting on the platform
+    parent_radius: 0.40         # parent center to prop tips (measure the real drone)
+    child_radius: 0.12
+    margin: 0.10
+    parent_height: 0.25         # ground to platform top (measure the real drone)
+    vertical_margin: 0.15
+    corridor_radius: 0.12       # straight above the platform: always allowed
+    lookahead: 0.5              # seconds ahead to check with current velocities
