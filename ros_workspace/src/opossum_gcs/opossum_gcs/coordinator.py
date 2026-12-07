@@ -5,7 +5,6 @@ Coordinates parent preparation, child deployment, task execution, recovery,
 and docking through a ROS 2 Mission action.
 
 Existing child interfaces are based on child/firmware/main/main.c.
-Collision interfaces are based on docking/collision_watcher.py.
 
 TODO comments below
 I finished the coordinator logic and marked everyone's integration points with TODOs.
@@ -48,19 +47,15 @@ class Coordinator(Node):
         self.active_child = None
         self.reserved = False
 
-        # Child assignment based on collision_watcher.yaml.
+        # Child assignment.
         # TODO (Team): Match this parameter with the final drone assignments.
         # declare_parameter sets a default and get_parameter reads the configured value.
         self.declare_parameter('child_id', 2)
         self.child_id = self.get_parameter('child_id').value
 
-        # Store parent and collision status.
+        # Store parent status.
         self.parent_state = None
         self.parent_seen = 0.0
-
-        self.collision_state = None
-        self.collision_seen = 0.0
-        self.collision_active = False
 
         # Store flight, task, and docking states for each child.
         self.child_state = {1: None, 2: None}
@@ -75,9 +70,6 @@ class Coordinator(Node):
         # TODO (Michael): Confirm parent command and state topics and types.
         self.parent_pub = self.create_publisher(String, '/TODO/parent/command', 10)
         self.create_subscription(String, '/TODO/parent/state', self.on_parent_state, 10, callback_group=self.group)
-
-        # Receive collision status from docking/collision_watcher.py.
-        self.create_subscription(String, '/gcs/collision/status', self.on_collision, 10, callback_group=self.group)
 
         # Create publishers for both drone IDs.
         for child_id in (1, 2):
@@ -118,11 +110,6 @@ class Coordinator(Node):
     def on_parent_state(self, msg):
         self.parent_state = msg.data.strip().lower() # remove surrounding whitespace and convert to lowercase.
         self.parent_seen = time.monotonic() # monotonic returns a clock value for measuring elapsed time.
-
-    # Receive collision status.
-    def on_collision(self, msg):
-        self.collision_state = msg.data.strip().lower()
-        self.collision_seen = time.monotonic()
 
     # Receive child flight states.
     def on_child_1_state(self, msg):
@@ -184,7 +171,7 @@ class Coordinator(Node):
     # Respond to coordinator status requests.
     def status_callback(self, request, response):
         response.success = True
-        response.message = f'phase={self.phase}, child={self.active_child}, parent={self.parent_state}, collision={self.collision_state}'
+        response.message = f'phase={self.phase}, child={self.active_child}, parent={self.parent_state}'
 
         return response
 
@@ -201,13 +188,6 @@ class Coordinator(Node):
                 return GoalResponse.REJECT
 
             if child_id != self.child_id:
-                return GoalResponse.REJECT
-
-            if not self.fresh(self.collision_seen):
-                return GoalResponse.REJECT
-
-            # Collision monitoring may be idle before takeoff.
-            if self.collision_state != 'idle' and self.collision_state != 'clear':
                 return GoalResponse.REJECT
 
             if not self.fresh(self.parent_seen):
@@ -241,29 +221,16 @@ class Coordinator(Node):
             return 'mission cancelled'
 
         # Check whether telemetry is still being received.
-        if not self.fresh(self.collision_seen):
-            return 'collision monitoring lost'
-
         if not self.fresh(self.parent_seen):
             return 'parent telemetry lost'
 
         if not self.fresh(self.child_seen[self.active_child]):
             return 'child telemetry lost'
 
-        # Collision states from Gauri's collision_watcher.py.
-        if self.collision_state != 'idle' and self.collision_state != 'clear':
-            return f'Collision status: {self.collision_state}'
-
         state = self.child_state[self.active_child]
 
         if state == 'killed':
             return 'child flight terminated'
-
-        # Allow the collision watcher to initialize during takeoff.
-        if self.collision_state == 'idle':
-            if state == 'mission' or state == 'returning_home':
-                if self.phase != 'LAUNCHING' or self.collision_active:
-                    return 'collision monitoring inactive'
 
         return None
 
@@ -282,9 +249,6 @@ class Coordinator(Node):
 
         elif source == 'docking':
             return self.docking_state[child_id]
-
-        elif source == 'collision':
-            return self.collision_state
 
         return None
 
@@ -347,7 +311,6 @@ class Coordinator(Node):
         child_id = self.active_child
 
         self.task_state[child_id] = None
-        self.collision_active = False
 
         self.send(self.command_pub[child_id], 'COMMAND_MISSION_START')
 
@@ -355,14 +318,6 @@ class Coordinator(Node):
 
         if error is not None:
             return error
-
-        # Confirm collision monitoring is active.
-        error = self.wait_for(goal_handle, 'collision', 'clear', 'tripped', 3.0, 'collision monitoring')
-
-        if error is not None:
-            return error
-
-        self.collision_active = True
 
         # TODO (Child mission team): Confirm actual takeoff status.
         error = self.wait_for(goal_handle, 'task', 'todo_airborne', 'todo_failed', 30.0, 'takeoff confirmation')
@@ -418,7 +373,6 @@ class Coordinator(Node):
         self.active_child = child_id
         self.task_state[child_id] = None
         self.docking_state[child_id] = None
-        self.collision_active = False
 
         # Result stores the final response returned to the action client.
         result = Mission.Result()
@@ -510,7 +464,6 @@ class Coordinator(Node):
             with self.lock:
                 self.active_child = None
                 self.reserved = False
-                self.collision_active = False
 
     def stop_mission(self, child_id):
         if self.phase == 'DOCKING' or self.phase == 'VERIFY_LANDING':

@@ -29,7 +29,7 @@ from geometry_msgs.msg import PoseStamped, Vector3
 from std_msgs.msg import Float32, String
 
 try:
-    from collision import FrameOffset, Limits, check
+    from ros_workspace.src.docking.collision import FrameOffset, Limits, check
 except ImportError:  # imported as part of a package
     from .collision import FrameOffset, Limits, check
 

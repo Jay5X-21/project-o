@@ -4,7 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from collision import FrameOffset, Limits, check  # noqa: E402
+from ros_workspace.src.docking.collision import FrameOffset, Limits, check  # noqa: E402
 
 L = Limits()   # keep-out 0.62 m, needs 0.27 m over the parent's top, corridor 0.12 m
 
