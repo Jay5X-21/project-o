@@ -1,0 +1,19 @@
+# ESP-IDF 6.0 build environment for the camera board firmware.
+#
+#   ./idf.sh build                       (from this folder; see idf.sh)
+#   docker compose -f child/camera_firmware/docker-compose.yml run --rm camera idf.py build
+#
+# Docker Desktop on macOS can't reach USB serial ports, so flash and monitor
+# run on the Mac (./idf.sh flash PORT / ./idf.sh monitor PORT).
+services:
+  camera:
+    image: espressif/idf:release-v6.0   # same ESP-IDF as child/firmware
+    working_dir: /project
+    volumes:
+      - .:/project
+      - ccache:/root/.ccache            # compiler cache outlives --rm containers
+    stdin_open: true
+    tty: true
+
+volumes:
+  ccache:

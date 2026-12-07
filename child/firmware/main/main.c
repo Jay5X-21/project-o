@@ -8,8 +8,10 @@
  *
  * ROS topics (published):
  *   /drone_{ID}/state              std_msgs/String         — state machine
- *   /drone_{ID}/role               std_msgs/String         — role (idle)
  *   /drone_{ID}/battery            std_msgs/Int8           — battery % (0–100, -1=unknown)
+ *   /drone_{ID}/position           geometry_msgs/Vector3   — N, E, Up (m), 50 Hz, best effort
+ *   /drone_{ID}/attitude           geometry_msgs/Vector3   — roll, pitch, yaw (rad), 10 Hz
+ *   /drone_{ID}/velocity           geometry_msgs/Vector3   — NED velocity (m/s), 10 Hz
  *
  * MAVLink → PX4 (UART1 57600):
  *   Heartbeat,
@@ -110,6 +112,19 @@ static const char *TAG = "drone";
 #define MISSION_LAND_DESCEND_MS    5000
 #define OFFBOARD_STREAM_PERIOD_MS  50              /* 20 Hz setpoint stream */
 
+/* ── Telemetry to the GCS ──────────────────────────────────────────────── */
+/* The telemetry timer ticks every TELEMETRY_PERIOD_MS and publishes
+ * /position on every tick. /position is best effort: a reliable publish
+ * blocks until the agent acknowledges it, which at this rate would stall
+ * the executor (and the command/control subscriptions) on Wi-Fi round trips. */
+#define TELEMETRY_PERIOD_MS        20              /* 50 Hz /position */
+#define ATTITUDE_EVERY_TICKS       (100  / TELEMETRY_PERIOD_MS)   /* /attitude, /velocity: 10 Hz */
+#define STATE_EVERY_TICKS          (2000 / TELEMETRY_PERIOD_MS)   /* /state re-publish: 2 s */
+#define BATTERY_EVERY_TICKS        (5000 / TELEMETRY_PERIOD_MS)   /* /battery: 5 s */
+/* PX4 only sends LOCAL_POSITION_NED as often as its stream config says, so
+ * ask for it at the publish rate. Repeated so it survives a PX4 reboot. */
+#define POSITION_STREAM_REQUEST_MS 5000
+
 #define MICRO_ROS_AGENT_IP "172.20.10.4"
 #define MICRO_ROS_AGENT_PORT 8888
 
@@ -204,6 +219,17 @@ static void send_heartbeat_once(void)
     mavlink_msg_heartbeat_pack(GCS_SYSID, GCS_COMPID, &msg,
         MAV_TYPE_ONBOARD_CONTROLLER, MAV_AUTOPILOT_INVALID,
         0, 0, MAV_STATE_ACTIVE);
+    mav_send(&msg);
+}
+
+/* Ask PX4 to stream one message at `hz` (MAV_CMD_SET_MESSAGE_INTERVAL) */
+static void mav_request_message_rate(uint32_t msgid, float hz)
+{
+    mavlink_message_t msg;
+    mavlink_msg_command_long_pack(GCS_SYSID, GCS_COMPID, &msg,
+        PX4_SYSID, PX4_COMPID,
+        MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+        (float)msgid, 1e6f / hz, 0, 0, 0, 0, 0);
     mav_send(&msg);
 }
 
@@ -328,7 +354,6 @@ static void drone_id_led_update(void)
  * ══════════════════════════════════════════════════════════════════════════ */
 
 static rcl_publisher_t    publisher_state;
-static rcl_publisher_t    publisher_role;
 static rcl_publisher_t    publisher_battery;
 static rcl_publisher_t    publisher_attitude;
 static rcl_publisher_t    publisher_position;
@@ -342,7 +367,6 @@ static std_msgs__msg__String             command_msg;
 static std_msgs__msg__String             config_msg;
 static geometry_msgs__msg__PoseStamped   control_msg;
 static std_msgs__msg__String             state_pub_msg;
-static std_msgs__msg__String             role_pub_msg;
 static std_msgs__msg__Int8               battery_pub_msg;
 static geometry_msgs__msg__Vector3        attitude_pub_msg;
 static geometry_msgs__msg__Vector3        position_pub_msg;
@@ -353,7 +377,6 @@ static char topic_gcs_command[64];
 static char topic_gcs_config[64];
 static char topic_gcs_control[64];
 static char topic_state[64];
-static char topic_role[64];
 static char topic_battery[64];
 static char topic_attitude[64];
 static char topic_position[64];
@@ -706,7 +729,7 @@ static void control_callback(const void *msg_in)
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
- * Timer callback — 100 ms (state and battery publishing)
+ * Timer callback — every TELEMETRY_PERIOD_MS (telemetry publishing)
  * ══════════════════════════════════════════════════════════════════════════ */
 
 static void timer_callback(rcl_timer_t *timer, int64_t last_call_time)
@@ -714,13 +737,13 @@ static void timer_callback(rcl_timer_t *timer, int64_t last_call_time)
     RCLC_UNUSED(last_call_time);
     if (!timer) return;
 
-    /* Publish state every 2 s so late subscribers (rqt opened after drone boot)
-     * see the current state within 2 seconds.  State transitions are now
-     * published immediately via publish_state_now() in command_callback, so
-     * state_dirty is cleared there; the periodic re-publish here keeps rqt in
-     * sync and must be < GCS DRONE_OFFLINE_TIMEOUT_S (3 s). */
+    /* Re-publish state every 2 s so late subscribers (rqt opened after drone
+     * boot) see the current state within 2 seconds.  State transitions are
+     * published immediately via publish_state_now() in command_callback; the
+     * periodic re-publish here keeps rqt in sync and must be < GCS
+     * DRONE_OFFLINE_TIMEOUT_S (3 s). */
     static uint32_t state_tick = 0;
-    if (state_dirty || (++state_tick >= 20)) {
+    if (state_dirty || (++state_tick >= STATE_EVERY_TICKS)) {
         state_dirty = false;
         state_tick  = 0;
         const char *s = state_names[(int)drone_state];
@@ -728,36 +751,38 @@ static void timer_callback(rcl_timer_t *timer, int64_t last_call_time)
         RCSOFTCHECK(rcl_publish(&publisher_state, &state_pub_msg, NULL));
     }
 
-    /* Publish battery every 5 s (50 × 100 ms ticks) */
     static uint32_t bat_tick = 0;
-    if (++bat_tick >= 50) {
+    if (++bat_tick >= BATTERY_EVERY_TICKS) {
         bat_tick = 0;
         battery_pub_msg.data = battery_remaining_pct;
         RCSOFTCHECK(rcl_publish(&publisher_battery, &battery_pub_msg, NULL));
     }
 
-    /* Publish attitude, position, and velocity every 100 ms */
-    
+    /* Position every tick */
+    if (px4_pos_valid) {
+        position_pub_msg.x = px4_pos_x;
+        position_pub_msg.y = px4_pos_y;
+        position_pub_msg.z = px4_pos_z;
+        RCSOFTCHECK(rcl_publish(&publisher_position, &position_pub_msg, NULL));
+    }
 
+    /* Attitude and velocity every 100 ms */
+    static uint32_t att_tick = 0;
+    if (++att_tick >= ATTITUDE_EVERY_TICKS) {
+        att_tick = 0;
         if (px4_att_valid) {
             attitude_pub_msg.x = px4_att_roll;
             attitude_pub_msg.y = px4_att_pitch;
             attitude_pub_msg.z = px4_att_yaw;
             RCSOFTCHECK(rcl_publish(&publisher_attitude, &attitude_pub_msg, NULL));
         }
-
         if (px4_pos_valid) {
-            position_pub_msg.x = px4_pos_x;
-            position_pub_msg.y = px4_pos_y;
-            position_pub_msg.z = px4_pos_z;
-            RCSOFTCHECK(rcl_publish(&publisher_position, &position_pub_msg, NULL));
-
             velocity_pub_msg.x = px4_vel_x;
             velocity_pub_msg.y = px4_vel_y;
             velocity_pub_msg.z = px4_vel_z;
             RCSOFTCHECK(rcl_publish(&publisher_velocity, &velocity_pub_msg, NULL));
         }
-
+    }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -853,16 +878,14 @@ static void micro_ros_task(void *arg)
     RCCHECK(rclc_publisher_init_default(&publisher_state, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String), topic_state));
 
-    RCCHECK(rclc_publisher_init_default(&publisher_role, &node,
-        ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String), topic_role));
-
     RCCHECK(rclc_publisher_init_default(&publisher_battery, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int8), topic_battery));
 
     RCCHECK(rclc_publisher_init_default(&publisher_attitude, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Vector3), topic_attitude));
 
-    RCCHECK(rclc_publisher_init_default(&publisher_position, &node,
+    /* Best effort: see TELEMETRY_PERIOD_MS */
+    RCCHECK(rclc_publisher_init_best_effort(&publisher_position, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Vector3), topic_position));
 
     RCCHECK(rclc_publisher_init_default(&publisher_velocity, &node,
@@ -893,17 +916,10 @@ static void micro_ros_task(void *arg)
     state_pub_msg.data.data = (char *)malloc(32);
     state_pub_msg.data.size = 0; state_pub_msg.data.capacity = 32; state_pub_msg.data.data[0] = '\0';
 
-    role_pub_msg.data.data = (char *)malloc(32);
-    role_pub_msg.data.size = 0; role_pub_msg.data.capacity = 32; role_pub_msg.data.data[0] = '\0';
-
-
-    /* Publish initial role — not yet used, placeholder */
-    rosidl_runtime_c__String__assign(&role_pub_msg.data, "idle");
-    RCSOFTCHECK(rcl_publish(&publisher_role, &role_pub_msg, NULL));
-
     /* ── Timer + executor (1 timer + 3 subscriptions = 4 handles) ─────── */
     rcl_timer_t timer;
-    RCCHECK(rclc_timer_init_default(&timer, &support, RCL_MS_TO_NS(100), timer_callback));
+    RCCHECK(rclc_timer_init_default(&timer, &support, RCL_MS_TO_NS(TELEMETRY_PERIOD_MS),
+                                    timer_callback));
 
 
     rclc_executor_t executor;
@@ -952,7 +968,6 @@ static void micro_ros_task(void *arg)
     }
 
     RCCHECK(rcl_publisher_fini(&publisher_state,   &node));
-    RCCHECK(rcl_publisher_fini(&publisher_role,    &node));
     RCCHECK(rcl_publisher_fini(&publisher_battery, &node));
     RCCHECK(rcl_publisher_fini(&publisher_attitude, &node));
     RCCHECK(rcl_publisher_fini(&publisher_position, &node));
@@ -1013,7 +1028,6 @@ void app_main(void)
     snprintf(topic_gcs_config,   sizeof(topic_gcs_config),    "/gcs/drone_%d/config",       DRONE_ID);
     snprintf(topic_gcs_control,  sizeof(topic_gcs_control),   "/gcs/drone_%d/control",      DRONE_ID);
     snprintf(topic_state,        sizeof(topic_state),          "/drone_%d/state",            DRONE_ID);
-    snprintf(topic_role,         sizeof(topic_role),           "/drone_%d/role",             DRONE_ID);
     snprintf(topic_battery,      sizeof(topic_battery),        "/drone_%d/battery",          DRONE_ID);
     snprintf(topic_attitude,     sizeof(topic_attitude),       "/drone_%d/attitude",         DRONE_ID);
     snprintf(topic_position,     sizeof(topic_position),       "/drone_%d/position",         DRONE_ID);
@@ -1027,7 +1041,7 @@ void app_main(void)
     ESP_LOGI(TAG, "CTL topic  : %s",           topic_gcs_control);
     ESP_LOGI(TAG, "State topic: %s",           topic_state);
     ESP_LOGI(TAG, "Takeoff alt: %.1f m",       MISSION_TAKEOFF_ALT_M);
-    ESP_LOGI(TAG, "Hostname   : mach-mind-drone-%d", DRONE_ID);
+    ESP_LOGI(TAG, "Hostname   : drone-%d", DRONE_ID);
     ESP_LOGI(TAG, "Network: phone hotspot via DHCP");
     ESP_LOGI(TAG, "==============================");
 
@@ -1062,9 +1076,15 @@ void app_main(void)
                  CONFIG_MICRO_ROS_APP_STACK);
     }
 
+    int64_t last_stream_request_ms = 0;
     while (1) {
         drone_id_led_update();
         send_heartbeat_once();
+        if (now_ms() - last_stream_request_ms >= POSITION_STREAM_REQUEST_MS) {
+            last_stream_request_ms = now_ms();
+            mav_request_message_rate(MAVLINK_MSG_ID_LOCAL_POSITION_NED,
+                                     1000.0f / TELEMETRY_PERIOD_MS);
+        }
         printf("\r|STATE:%-14s|BAT:%3d%%|PX4_POS:%s|",
                state_names[(int)drone_state],
                (int)battery_remaining_pct,

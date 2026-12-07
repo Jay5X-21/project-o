@@ -25,3 +25,5 @@ __pycache__/
 EOF
 micro_ros_espidf_component/
 /child/firmware/components
+
+*.ulg
