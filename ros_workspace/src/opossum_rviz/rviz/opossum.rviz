@@ -14,14 +14,45 @@ Panels:
   - Class: opossum_rviz/OpossumPanel
     Drone: drone_1
     Name: Opossum
+    Parent MAVROS: /mavros
 Visualization Manager:
   Class: ""
   Displays:
     - Alpha: 0.4
-      Cell Size: 0.5
+      Cell Size: 1
       Class: rviz_default_plugins/Grid
       Color: 160; 160; 164
       Enabled: true
+      Line Style:
+        Line Width: 0.03
+        Value: Lines
+      Name: Field grid (1 m)
+      Normal Cell Count: 0
+      Offset:
+        X: 6
+        Y: 0
+        Z: 0
+      Plane: XY
+      Plane Cell Count: 18
+      Reference Frame: mission
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Mission
+      Namespaces:
+        {}
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /gcs/viz/mission/markers
+      Value: true
+    - Alpha: 0.4
+      Cell Size: 0.5
+      Class: rviz_default_plugins/Grid
+      Color: 160; 160; 164
+      Enabled: false
       Line Style:
         Line Width: 0.03
         Value: Lines
@@ -33,11 +64,11 @@ Visualization Manager:
         Z: 0
       Plane: XY
       Plane Cell Count: 12
-      Reference Frame: <Fixed Frame>
-      Value: true
+      Reference Frame: map
+      Value: false
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: Drone, setpoint, platform
+      Name: Child (drone, setpoint, platform)
       Namespaces:
         {}
       Topic:
@@ -57,7 +88,7 @@ Visualization Manager:
       Length: 0.3
       Line Style: Lines
       Line Width: 0.03
-      Name: Flight path
+      Name: Child flight path
       Offset:
         X: 0
         Y: 0
@@ -102,7 +133,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 40; 40; 44
-    Fixed Frame: map
+    Fixed Frame: mission
     Frame Rate: 30
   Name: root
   Tools:
@@ -117,26 +148,46 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 2.5
+      Distance: 19
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.06
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
-        X: 0
+        X: 5.5
         Y: 0
-        Z: 0.3
+        Z: 0
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.01
-      Pitch: 0.6
-      Target Frame: <Fixed Frame>
+      Pitch: 0.75
+      Target Frame: mission
       Value: Orbit (rviz)
-      Yaw: 0
-    Saved: ~
+      Yaw: 3.14159
+    Saved:
+      - Class: rviz_default_plugins/Orbit
+        Distance: 2.5
+        Enable Stereo Rendering:
+          Stereo Eye Separation: 0.06
+          Stereo Focal Distance: 1
+          Swap Stereo Eyes: false
+          Value: false
+        Focal Point:
+          X: 0
+          Y: 0
+          Z: 0.3
+        Focal Shape Fixed Size: true
+        Focal Shape Size: 0.05
+        Invert Z Axis: false
+        Name: Child close-up
+        Near Clip Distance: 0.01
+        Pitch: 0.6
+        Target Frame: map
+        Value: Orbit (rviz)
+        Yaw: 0
 Window Geometry:
   Child camera:
     collapsed: false

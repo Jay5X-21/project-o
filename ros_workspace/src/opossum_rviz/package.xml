@@ -2,16 +2,19 @@
 <package format="3">
   <name>opossum_rviz</name>
   <version>0.1.0</version>
-  <description>RViz layout and control panel for the Opossum GCS: E-Land and Kill buttons.</description>
+  <description>RViz layout, control panel (mission start/cancel, parent and child E-Land, child Kill, sim controls) and the simulated mission launch for the Opossum GCS.</description>
   <maintainer email="elind1@berkeley.edu">Eric Lind</maintainer>
   <license>UNLICENSED</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
   <depend>rviz_common</depend>
   <depend>pluginlib</depend>
   <depend>std_msgs</depend>
+  <depend>mavros_msgs</depend>
+  <depend>opossum_interfaces</depend>
   <build_depend>qtbase5-dev</build_depend>
 
   <exec_depend>libqt5-widgets</exec_depend>
