@@ -1,0 +1,32 @@
+# child_teleop: fly the child (ESP32 firmware) by hand with an Xbox controller.
+# Floats keep their decimal point: ROS parameters are typed.
+child_teleop:
+  ros__parameters:
+    drone: drone_1             # drone_<DRONE_ID> from child/firmware/main/main.c
+    rate: 10.0                 # Hz, setpoint stream
+
+    # Controller. Indices are for joy's game_controller_node (started by the launch file):
+    # its Xbox layout is the same over USB and Bluetooth. With joy_node instead, the right
+    # stick is usually axes 3 (left / right) and 4 (up / down): check with `ros2 topic echo /joy`.
+    axis_forward: 3            # right stick up / down
+    axis_right: 2              # right stick left / right
+    axis_up: 1                 # left stick up / down
+    axis_yaw: 0                # left stick left / right
+    button_takeoff: 2          # X
+    button_land: 1             # B
+    button_kill: 0             # A
+    deadzone: 0.1              # stick travel ignored around centre (0 to 1)
+    joy_timeout: 0.5           # s without /joy: sticks count as centred
+    joy_lost_land: 5.0         # s without /joy while flying: E-LAND (0.0 = never)
+
+    # Flight. Heights are local Up as on /drone_1/position; the firmware itself climbs to 1.5 m.
+    max_speed: 1.0             # m/s at full right stick
+    climb_rate: 0.5            # m/s at full left stick
+    yaw_rate_deg: 45.0         # deg/s at full left stick
+    max_lead: 1.0              # m the setpoint may run ahead of the drone: about the stopping distance
+    max_distance: 5.0          # m from the takeoff spot, horizontal fence
+    min_height: 0.5
+    max_height: 3.0
+    takeoff_height: 1.5        # held after takeoff until you move the sticks
+    takeoff_time: 7.0          # s for the firmware's own arm and climb; sticks are dead until then
+    telemetry_timeout: 1.0     # s: older position freezes the setpoint
