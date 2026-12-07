@@ -23,6 +23,7 @@ setup(
             'circle_mission = reciever.circle_mission:main',
             'drone_pose_visualizer = reciever.drone_pose_visualizer:main',
             'manhattan_controller = reciever.manhattan_controller:main',
+            'opossum_mission = reciever.opossum_mission:main',
         ],
     },
 )

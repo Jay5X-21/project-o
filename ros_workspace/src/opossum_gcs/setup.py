@@ -26,6 +26,7 @@ setup(
             'vision_node = opossum_gcs.vision_node:main',
             'hop_test_node = opossum_gcs.hop_test_node:main',
             'viz_node = opossum_gcs.viz_node:main',
+            'coordinator = opossum_gcs.coordinator:main',
         ],
     },
 )
