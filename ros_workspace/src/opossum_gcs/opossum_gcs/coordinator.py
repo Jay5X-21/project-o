@@ -94,8 +94,9 @@ BALL_MARGIN = 1.0
 
 class Coordinator(Node):
     def __init__(self):
-        # initializes the ROS node with the given name.
-        super().__init__('coordinator')
+        # Initializes the ROS node. Every parameter in the params file (the coordinator section of
+        # config/gcs.yaml) is declared automatically; the code has no defaults of its own.
+        super().__init__('coordinator', automatically_declare_parameters_from_overrides=True)
 
         # Allow telemetry and control callbacks to run while the mission is waiting.
         self.group = ReentrantCallbackGroup()
@@ -108,51 +109,8 @@ class Coordinator(Node):
         self.active_child = None
         self.reserved = False
 
-        # declare_parameter sets a default and get_parameter reads the configured value.
-        # ROS parameters are typed: keep the decimal point on floats when overriding them.
-
-        # Drones
-        self.declare_parameter('child_id', 1)                 # DRONE_ID in the child firmware
-        self.declare_parameter('parent_name', 'drone_2')      # the parent's name on the vision topics
-        self.declare_parameter('parent_mavros', '/mavros')    # '/<namespace>/mavros' if MAVROS runs in a namespace
-
-        # Search field in the mission frame (m): [forward_min, forward_max, right_min, right_max].
-        # Default: 40 x 40 ft straight ahead of the drones, centred on them.
-        self.declare_parameter('search_area', [0.0, 12.19, -6.1, 6.1])
-        # Direction of "forward", clockwise from North in the parent's PX4 frame. NaN: the parent's heading at start.
-        self.declare_parameter('field_heading_deg', float('nan'))
-        # The same direction in the child's PX4 frame. NaN: same as the parent (both PX4s share North).
-        self.declare_parameter('child_field_heading_deg', float('nan'))
-        self.declare_parameter('child_side', 'left')          # half the child searches; the parent takes the other
-        self.declare_parameter('lane_spacing', 1.5)           # keep at or below the narrower camera's ground footprint
-        self.declare_parameter('lane_gap', 3.0)               # distance between the two innermost lanes
-        self.declare_parameter('min_separation', 2.0)         # closer than this while searching: land both
-
-        # Heights in m above each drone's start point. Keep the child above the parent.
-        self.declare_parameter('child_search_height', 2.0)
-        self.declare_parameter('parent_search_height', 1.5)
-        self.declare_parameter('parent_meet_height', 0.75)
-        self.declare_parameter('child_meet_gap', 0.5)         # child hovers this far above the parent
-        self.declare_parameter('meet_standoff', 1.5)          # meet this far short of the ball, toward the start
-        self.declare_parameter('meet_hold_time', 5.0)         # hover together this long (docking goes here later)
-        self.declare_parameter('child_land_offset', 1.0)      # child steps aside this far before landing; 0 = lands on the parent
-        self.declare_parameter('platform_height', 0.2)        # child's start (the parent's platform) above the ground; only for RViz
-
-        # Flight
-        self.declare_parameter('rate', 10.0)                  # Hz, setpoint stream to both drones
-        self.declare_parameter('lookahead', 1.0)              # max setpoint distance ahead of a drone: about 1 m/s
-        self.declare_parameter('waypoint_tolerance', 0.3)
-        self.declare_parameter('child_takeoff_time', 7.0)     # firmware arms and climbs on its own for ~6.5 s
-        self.declare_parameter('leg_timeout', 60.0)
-        self.declare_parameter('search_timeout', 300.0)
-        self.declare_parameter('land_timeout', 30.0)
-
-        # Ball detection from vision_node. 'target' (ArUco marker 10) is handy for testing without the ball.
-        self.declare_parameter('ball_topic', 'ball')
-        self.declare_parameter('confirm_detections', 3)       # detections within confirm_window before it counts
-        self.declare_parameter('confirm_window', 2.0)
-
-        p = lambda name: self.get_parameter(name).value
+        # Parameters: all from gcs.yaml (coordinator section); a missing one stops the node.
+        p = self.param
 
         self.child_id = p('child_id')
 
@@ -248,6 +206,15 @@ class Coordinator(Node):
         self.get_logger().info('Project Opossum coordinator initialized')
 
     # Clear everything a previous mission left behind.
+    # A parameter from gcs.yaml. Missing: stop with a message saying where it belongs.
+    def param(self, name):
+        if not self.has_parameter(name):
+            raise RuntimeError(
+                f"Parameter '{name}' is missing. Add it to the coordinator section of config/gcs.yaml "
+                "and start the coordinator with that file: ros2 launch opossum_gcs coordinator.launch.py")
+
+        return self.get_parameter(name).value
+
     def reset_mission(self):
         self.frame = {PARENT: None, CHILD: None}     # MissionFrame per drone
         self.plan = {PARENT: None, CHILD: None}      # (outbound, sweep) waypoints per drone

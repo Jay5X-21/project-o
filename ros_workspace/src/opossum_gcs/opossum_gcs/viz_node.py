@@ -16,7 +16,8 @@ Subscribes
     /<drone>/position, /<drone>/attitude, /<drone>/state, /<drone>/battery
     /gcs/<drone>/control          PoseStamped  setpoint sent to the drone
     /gcs/vision/<drone>/platform  PoseStamped  raw platform fixes
-    /gcs/vision/<drone>/target    PoseStamped  task marker / ball detection
+    /gcs/vision/<drone>/target    PoseStamped  task marker
+    /gcs/vision/<drone>/ball      PoseStamped  ball detection (green dot; faded once stale)
     /coordinator/mission          String       mission JSON from the coordinator
     /sim/ball                     PointStamped true ball position (simulation only)
 Publishes
@@ -24,7 +25,7 @@ Publishes
     TF map -> mission             mission frame
     TF mission -> <parent>/base_link
     /gcs/viz/<drone>/markers      MarkerArray  drone, setpoint, platform, task marker,
-                                               label, compass
+                                               ball detection, label, compass
     /gcs/viz/<drone>/path         Path         recent flight path
     /gcs/viz/mission/markers      MarkerArray  field, plans, routes, parent, camera footprints,
                                                ball, meeting point, separation, phase
@@ -60,6 +61,8 @@ CHILD_COLOUR = (0.2, 0.8, 1.0)
 PARENT_COLOUR = (1.0, 0.6, 0.15)
 BALL_COLOUR = (1.0, 0.35, 0.75)
 MEET_COLOUR = (1.0, 0.9, 0.2)
+DETECTION_COLOUR = (0.1, 1.0, 0.2)     # green dot where the child's camera sees the ball
+DETECTION_SIZE = 0.3                   # m, a bit bigger than the ball so it shows at field scale
 MISSION_FRAME = 'mission'
 
 
@@ -141,6 +144,7 @@ class VizNode(Node):
         self.setpoint = Fix()
         self.platform = Fix()
         self.task = Fix()
+        self.ball = Fix()
         self.path = Path()
         self.path.header.frame_id = self.frame
 
@@ -161,6 +165,8 @@ class VizNode(Node):
         self.create_subscription(PoseStamped, f'/gcs/vision/{d}/platform', self.on_platform, 10)
         self.create_subscription(PoseStamped, f'/gcs/vision/{d}/target',
                                  lambda m: self.task.update(m, self.now()), 10)
+        self.create_subscription(PoseStamped, f'/gcs/vision/{d}/ball',
+                                 lambda m: self.ball.update(m, self.now()), 10)
         self.create_subscription(String, '/coordinator/mission', self.on_mission, 10)
         self.create_subscription(PointStamped, '/sim/ball', self.on_sim_ball, 10)
 
@@ -314,6 +320,7 @@ class VizNode(Node):
         out.markers += self.setpoint_markers(now)
         out.markers += self.platform_markers(now)
         out.markers += self.task_markers(now)
+        out.markers += self.ball_markers(now)
         self.marker_pub.publish(out)
 
     def compass_markers(self):
@@ -419,6 +426,18 @@ class VizNode(Node):
         m.scale.x = m.scale.y = 0.05
         m.scale.z = 0.003
         m.color = colour((1.0, 0.3, 0.9), 1.0 if fresh else 0.35)
+        return [m]
+
+    def ball_markers(self, now):
+        """Green dot where the child's camera sees the ball: solid while detections keep
+        coming, faded (last seen) once they stop."""
+        if self.ball.xyz is None:
+            return []
+        fresh = self.ball.age(now) < self.fresh_age
+        m = self.marker('ball_detection', 0, Marker.SPHERE)
+        m.pose.position = point(*self.ball.xyz)
+        m.scale.x = m.scale.y = m.scale.z = DETECTION_SIZE
+        m.color = colour(DETECTION_COLOUR, 1.0 if fresh else 0.3)
         return [m]
 
     # ---------------------------------------------------------- mission layer
