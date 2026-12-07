@@ -52,10 +52,14 @@ MAX_XY_SPEED = 0.09     # m/s, setpoint slew toward the platform centre
 # between ALIGN_MIN and ALIGN_TOLERANCE. More than twice off: climb.
 ALIGN_TOLERANCE = 0.09  # m
 ALIGN_RATIO = 0.4
-ALIGN_MIN = 0.04        # m
-FRESH_AGE = 0.2         # s, an older fix doesn't count as seeing the platform
-BLIND_HEIGHT = 0.03     # m, below this the markers leave the frame: finish on the last fix
-CUT_HEIGHT = 0.02       # m above the docked height at which the motors are cut
+ALIGN_MIN = 0.05        # m
+FRESH_AGE = 0.5         # s, an older fix doesn't count as seeing the platform (the bags had
+                        #   5-13 gaps over 0.2 s per landing at 20-25 fixes/s)
+LOST_TIME = 1.0         # s without a fix before going back up to SEARCH_HEIGHT; shorter: hold
+BLIND_HEIGHT = 0.05     # m, below this finish on the last fix: under 5 cm the camera misses
+                        #   the tags in 25-55% of 0.1 s windows, under 2 cm in nearly all
+CUT_HEIGHT = 0.05       # m above the docked height at which the motors are cut. Ground effect
+                        #   holds the drone 2-5 cm up for seconds, and it drifts off meanwhile
 SINK = 0.1              # m, how far below the docked height the setpoint may go (ground effect)
 LAND_TIMEOUT = 55.0     # s, PX4 land in place (COMMAND_ELAND) if not down by then
 RATE = 10.0             # Hz
@@ -172,6 +176,9 @@ class CubeMission(Node):
                 log.info(f'{"tags" if fresh else "blind"}: height {height:.3f} m, '
                          f'off centre {error:.3f} m (tolerance {tol:.3f})',
                          throttle_duration_sec=1.0)
+            elif self.platform_time is not None and now - self.platform_time < LOST_TIME:
+                # A short gap in the fixes: stop descending and wait.
+                sp[2] = max(sp[2], z)
             else:
                 # No platform in view: go to SEARCH_HEIGHT (down, or back up if
                 # the fix was lost lower) and wait for one.
