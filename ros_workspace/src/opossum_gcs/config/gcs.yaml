@@ -57,10 +57,17 @@ mission:
 parent_vision:
   ros__parameters:
     drone: drone_2
-    # RealSense D435i colour stream, republished compressed by the Jetson
-    image_topic: /drone_2/camera/color/image_raw/compressed
+    # RealSense D435i colour stream from realsense2_camera on the Jetson, started with
+    #   ros2 launch realsense2_camera rs_launch.py camera_namespace:=drone_2 camera_name:=camera
+    # (check the names with ros2 topic list: older releases without camera_namespace put
+    # everything under /<camera_name>/...). Raw colour is ~27 MB/s at 640x480x30: if WiFi
+    # can't keep up, use .../image_raw/compressed with compressed: true.
+    image_topic: /drone_2/camera/color/image_raw
     camera_info_topic: /drone_2/camera/color/camera_info
-    compressed: true
+    compressed: false
+    pose_source: mavros         # parent pose from /mavros/local_position/pose (ENU, converted)
+    mavros_namespace: /mavros
+    ground_height: 0.0          # Up of the ground in the parent's local frame (PX4 starts it on the ground)
     calibration_file: ''        # empty = use camera_info (RealSense publishes good intrinsics)
     camera_yaw_deg: 0.0         # 0 = image top toward the nose
     camera_offset: [0.0, 0.0, 0.0]   # lens position in body FRD relative to the flight controller
@@ -68,15 +75,25 @@ parent_vision:
     detect_platform: false      # the parent cannot see its own platform
     target_marker_id: 10
     target_marker_size: 0.05
+
+    # Pink ball by colour: the biggest pink blob in view is the ball.
+    # Tune on the real ball with: python3 ros_workspace/tools/ball_test.py
+    ball_detection: colour
+    ball_hue_range: [140, 175]        # OpenCV hue, 0-180 (half degrees); low > high wraps through red
+    ball_min_saturation: 80           # 0-255; raise if skin / wood shows up as pink
+    ball_min_value: 60                # 0-255 brightness; lower for shade
+    ball_min_area: 30.0               # pink pixels before a blob counts
+    ball_diameter: 0.22               # size 5 soccer ball (size 4: 0.205, size 3: 0.19)
+    ball_max_range: 8.0
     publish_debug_image: false
 
 child_vision:
   ros__parameters:
     drone: drone_1
-    # Raspberry Pi Camera v2 on the Zero 2 W, streamed compressed
-    image_topic: /drone_1/camera/image_raw/compressed
+    # Child camera, decoded by camera_bridge on the GCS
+    image_topic: /drone_1/camera/image_raw
     camera_info_topic: /drone_1/camera/camera_info
-    compressed: true
+    compressed: false
     calibration_file: childcalib.json        # or the calibration.json from tools/calibration (must match stream resolution)
     # 180 = image top toward the tail. Check: drone level, slide the platform toward the
     # nose; the vision log's "fwd" must increase. If it decreases, the platform fix moves the
@@ -97,7 +114,49 @@ child_vision:
 
     target_marker_id: 10
     target_marker_size: 0.05          # must fit in frame at 5 in: keep under ~0.08 for the Pi cam v2
+
+    pose_source: drone                # /drone_1/position and /attitude from the firmware
+    # Up of the ground in the child's local frame. The child's height is from its downward
+    # rangefinder (height above whatever is below), so over the field the ground is at 0.
+    # If it ever comes from the EKF origin on the platform instead, use -0.2. Wrong by h =
+    # ball position off by h / height of its distance from straight below the drone.
+    ground_height: 0.0
+
+    # Ball by shape: the camera is greyscale for now, so look for a round blob of the size the
+    # ball should appear at the child's height (the ball is one solid colour). Assumes nothing
+    # else in view is that round. Once the camera streams colour: ball_detection: colour, plus
+    # the colour settings from parent_vision.
+    ball_detection: shape
+    ball_circularity: 0.85            # 4 pi area / perimeter^2: disc 1.0, square 0.785; lower if the ball is missed
+    ball_size_tolerance: 1.5          # blob radius within 1.5x of the ball's at that distance
+    ball_diameter: 0.22               # size 5 soccer ball (size 4: 0.205, size 3: 0.19)
+    ball_max_range: 8.0
     publish_debug_image: true
+
+# Child ball test (ros2 launch opossum_gcs child_ball_test.launch.py [fly:=true]).
+# Watch mode never commands the drone. Fly mode, once started with
+#   ros2 topic pub --once /gcs/child_ball_test/start std_msgs/msg/Empty
+# takes off where the child sits, sweeps search_box, hovers over the ball, sidesteps, E-LANDs.
+child_ball_test:
+  ros__parameters:
+    drone: drone_1
+    fly: false
+    rate: 10.0
+    search_height: 1.5                # m; the firmware climbs to 1.5 m on its own first
+    search_box: [0.5, 3.0, -1.0, 1.0] # forward min/max, right min/max of the takeoff spot, along its heading
+    lane_spacing: 1.0                 # under the camera footprint (~1.9 m across at 1.5 m)
+    lookahead: 0.5                    # m: setpoint at most this far ahead, ~0.5 m/s
+    waypoint_tolerance: 0.2
+    takeoff_time: 7.0                 # firmware climb before it follows setpoints
+    hover_height: 1.5                 # over the ball (its rangefinder reads the ball top there)
+    hover_time: 10.0
+    land_offset: 1.0                  # land this far from the ball, toward the takeoff spot
+    confirm_detections: 3             # detections within confirm_window before the ball counts
+    confirm_window: 2.0
+    ball_margin: 1.0                  # ignore balls more than this outside search_box
+    telemetry_timeout: 1.0            # E-LAND if position goes quiet this long
+    leg_timeout: 30.0
+    search_timeout: 180.0
 
 # RViz view of the child (ros2 launch opossum_rviz rviz.launch.py). Drawn in "map",
 # South-East-Up like reciever/drone_pose_visualizer.
@@ -108,3 +167,7 @@ viz:
     platform_size: 0.135              # width of the drawn platform plate
     fresh_age: 0.5                    # platform/task fixes older than this are drawn grey
     path_length: 3000                 # flight path poses kept (one per cm moved)
+    # Mission layer (from the coordinator), drawn in the "mission" frame
+    parent_name: drone_2
+    parent_size: 0.45                 # parent motor to motor, diagonal
+    camera_half_fov_deg: 30.0         # camera footprint drawn under each drone: radius = height * tan(this)

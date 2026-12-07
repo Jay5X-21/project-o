@@ -28,14 +28,16 @@ execute setpoints and stream telemetry and images.
     │   │   └── opossum_gcs/
     │   │       ├── mission_node.py      # parent/child state machine
     │   │       ├── hop_test_node.py     # child-only takeoff / out-and-back / land-on-platform test
-    │   │       ├── vision_node.py       # ArUco -> poses in a drone's local frame (one per camera)
+    │   │       ├── vision_node.py       # ArUco + ball -> poses in a drone's local frame (one per camera)
+    │   │       ├── ball.py              # ball detection: pink blob (colour) or round blob (grey)
     │   │       ├── drone.py             # DroneLink (drone API client) + Manhattan routing
     │   │       ├── aruco.py             # detection, single-marker and platform PnP
     │   │       └── geometry.py          # camera/body/local frame math
     │   └── lab6_capture/        # ROS node that captures calibration images
     └── tools/
         ├── calibration/         # offline camera calibration scripts (not a ROS package)
-        └── platform_test.py     # webcam test of the platform-centre estimate (no ROS)
+        ├── platform_test.py     # webcam test of the platform-centre estimate (no ROS)
+        └── ball_test.py         # tune the pink colour filter on the real ball (no ROS)
 ```
 
 ## Running the GCS
@@ -67,6 +69,75 @@ ros2 topic pub --once /gcs/mission/start std_msgs/msg/Empty
 ```
 
 The child's annotated camera feed is on `/gcs/vision/drone_2/debug` (view it with `rqt_image_view`).
+
+### Ball-search mission (coordinator)
+
+`opossum_gcs/coordinator.py` flies the ball search: the child takes off from the parent's
+platform and sweeps the left half of the 40 x 40 ft field, the parent (PX4 through MAVROS on
+its Jetson) sweeps the right half, and when either camera finds the pink ball the parent comes
+down low next to it with the child hovering above. Then the parent lands, then the child.
+Start it from the RViz panel (START MISSION) or with:
+
+```bash
+ros2 run opossum_gcs coordinator
+ros2 action send_goal /coordinator/mission opossum_interfaces/action/Mission "{child_id: 1}" --feedback
+```
+
+The ball comes from `vision_node` on `/gcs/vision/<d>/ball`, one node per camera
+(`ros2 launch opossum_gcs vision.launch.py parent:=true`):
+
+* **Parent** (`ball_detection: colour`): the RealSense colour image from `realsense2_camera`.
+  The biggest pink blob is the ball. Tune the colour on the real ball with
+  `python3 ros_workspace/tools/ball_test.py` and paste the printed lines into `parent_vision`.
+* **Child** (`ball_detection: shape`): its camera is greyscale for now, so it looks for a
+  round blob (`ball_circularity`) of the size the solid-colour ball should appear at the
+  child's height (`ball_size_tolerance`). Nothing else in view may be that round.
+
+Either way the position is where the camera ray through the ball meets the ground, so each
+drone's height and attitude must be right (`ground_height` in `gcs.yaml`).
+
+The panel's E-LAND buttons put a drone in PX4 land mode where it is. KILL CHILD sends
+`COMMAND_KILL`; KILL PARENT force-disarms the parent through MAVROS
+(`MAV_CMD_COMPONENT_ARM_DISARM`, 21196). Both cut the motors in flight: the drone falls.
+
+### Simulated mission in RViz
+
+No drones needed: `sim_node` fakes the child firmware, the parent's MAVROS and the ball, and the
+real coordinator flies them. RViz shows the field, both search plans, the drones, their camera
+footprints, the ball and the meeting point; press START MISSION in the Opossum panel.
+
+```bash
+ros2 launch opossum_rviz sim.launch.py                        # ball found by the parent
+ros2 launch opossum_rviz sim.launch.py ball:='[4.0, -3.0]'    # ball on the child's side
+ros2 launch opossum_rviz sim.launch.py ball:='[20.0, 0.0]'    # nothing found: both land apart
+```
+
+RESET SIM puts both drones back on the ground; NEW BALL moves the ball somewhere random.
+
+### Child ball test
+
+Checks the child's ball detection on its own. It starts `camera_bridge`, `child_vision` and
+`child_ball_test`; settings are in `child_ball_test` in `gcs.yaml`.
+
+```bash
+# 1. Watch: never commands the drone. Power the child (props off), hold it over the ball.
+ros2 launch opossum_gcs child_ball_test.launch.py
+# 2. Fly: takes off where the child sits, sweeps search_box, hovers over the ball, lands beside it.
+ros2 launch opossum_gcs child_ball_test.launch.py fly:=true
+ros2 topic pub --once /gcs/child_ball_test/start std_msgs/msg/Empty
+```
+
+Once a second it prints the child's height and where it sees the ball relative to the drone.
+With the camera right over the ball, forward and right should both be near 0. Move the ball
+toward the nose and forward should grow; if not, fix `camera_yaw_deg`. In fly mode, it
+reports the average detection offset while hovering over the ball, then sidesteps
+`land_offset` and E-LANDs. A missed ball, a timeout, lost telemetry or Ctrl-C also E-LAND.
+The panel's E-LAND / KILL CHILD stay live, and the test stops commanding the child once it
+leaves mission state.
+
+To rehearse fly mode with no drone, run `sim_node` instead of the camera:
+`ros2 run opossum_gcs sim_node --ros-args -p ball:="[2.0, -0.5]"`, then launch with
+`fly:=true bridge:=false vision:=false`.
 
 ## Mission
 
@@ -121,8 +192,8 @@ absolute today).
   from the latch. The task marker is id 10.
 * Cameras point straight down with the top of the image toward the nose. If yours are
   mounted differently, set `camera_yaw_deg` and `camera_offset`.
-* Over Wi-Fi, stream images compressed. The vision node reads `CompressedImage` by
-  default (`compressed: false` for raw `Image`).
+* The vision nodes read raw `Image` (`image_raw`). If Wi-Fi can't keep up with the parent's
+  RealSense, use its `/compressed` topic with `compressed: true`.
 
 ## What each companion computer must provide
 
@@ -137,7 +208,7 @@ has to bridge them to PX4 and add the camera topics.
 | GCS → drone | `/gcs/<d>/control` | `geometry_msgs/PoseStamped`, setpoint N, E, Up + yaw |
 | GCS → parent | `/gcs/drone_1/latch` | `std_msgs/Bool`, `true` = servo locked (republished at 10 Hz) |
 | drone → GCS | `/<d>/state`, `/<d>/position`, `/<d>/attitude` | see tables below |
-| drone → GCS | `/<d>/camera/.../compressed` + `camera_info` | `sensor_msgs/CompressedImage`, `CameraInfo` (topic names in `gcs.yaml`) |
+| drone → GCS | `/<d>/camera/.../image_raw` + `camera_info` | `sensor_msgs/Image` (or `CompressedImage`), `CameraInfo` (topic names in `gcs.yaml`) |
 
 The GCS publishes to these GCS-side topics:
 
@@ -145,6 +216,7 @@ The GCS publishes to these GCS-side topics:
 |---|---|---|
 | `/gcs/vision/<d>/platform` | `PoseStamped` | platform centre in `<d>`'s local frame, yaw = platform forward |
 | `/gcs/vision/<d>/target` | `PoseStamped` | task marker centre in `<d>`'s local frame |
+| `/gcs/vision/<d>/ball` | `PoseStamped` | ball centre in `<d>`'s local frame (what the coordinator searches for) |
 | `/gcs/vision/<d>/debug` | `Image` | annotated camera frame |
 | `/gcs/mission/state` | `String` | mission state |
 

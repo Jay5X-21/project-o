@@ -1,18 +1,30 @@
 #!/usr/bin/env python3
-"""ArUco vision for one drone's downward camera. Run one instance per drone.
+"""Vision for one drone's downward camera: ArUco markers and the pink ball.
+Run one instance per drone.
 
 Subscribes
     <image_topic>        sensor_msgs/Image, or CompressedImage if `compressed`
     <camera_info_topic>  sensor_msgs/CameraInfo (unless calibration_file is set)
-    /<drone>/position    geometry_msgs/Vector3  (N, E, Up)
-    /<drone>/attitude    geometry_msgs/Vector3  (roll, pitch, yaw)
+    Drone pose, by pose_source:
+      drone   /<drone>/position  geometry_msgs/Vector3  (N, E, Up)       the child firmware
+              /<drone>/attitude  geometry_msgs/Vector3  (roll, pitch, yaw)
+      mavros  <mavros_namespace>/local_position/pose  PoseStamped (ENU)  the parent
 
-Publishes (all in the drone's local frame, frame_id "<drone>/local")
+Publishes (all in the drone's local frame N, E, Up, frame_id "<drone>/local")
     /gcs/vision/<drone>/platform  PoseStamped  docking platform centre; the
                                   orientation is the platform's forward yaw
     /gcs/vision/<drone>/target    PoseStamped  task marker centre
+    /gcs/vision/<drone>/ball      PoseStamped  ball centre (what the coordinator searches for)
     /gcs/vision/<drone>/debug     Image        annotated frame, turned so the drone's
                                                nose is at the top (optional)
+
+Ball, by ball_detection (see ball.py):
+    colour  the biggest pink blob (the parent's colour RealSense)
+    shape   a round blob of the size the ball should appear at the drone's height (the
+            child's greyscale camera; the ball is one solid colour, nothing else that round)
+Its position is where the camera ray through its centre meets the plane of the ball's
+centre: ground_height is the ground's Up in the drone's local frame, so the drone's
+height must be right.
 
 Stamps use the GCS clock at receive time: the companion computers' clocks
 (the Pi Zero has no RTC) are not assumed to be synced.
@@ -31,8 +43,8 @@ from cv_bridge import CvBridge
 from geometry_msgs.msg import PoseStamped, Vector3
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 
-from opossum_gcs import aruco
-from opossum_gcs.geometry import CameraToLocal, camera_mount, yaw_to_quaternion
+from opossum_gcs import aruco, ball
+from opossum_gcs.geometry import CameraToLocal, camera_mount, rpy_from_enu, yaw_to_quaternion
 
 
 class VisionNode(Node):
@@ -65,9 +77,31 @@ class VisionNode(Node):
         self.target_id = p('target_marker_id', 10).value
         self.target_size = p('target_marker_size', 0.05).value
 
+        # Ball: 'colour' (biggest pink blob), 'shape' (ball-sized circle, grey is fine) or 'off'
+        self.ball_detection = p('ball_detection', 'colour').value
+        if self.ball_detection not in ('colour', 'shape', 'off'):
+            raise ValueError(f"ball_detection must be colour, shape or off, got {self.ball_detection!r}")
+        # colour: tune with tools/ball_test.py
+        hue_range = p('ball_hue_range', [140, 175]).value          # OpenCV hue 0-180; low > high wraps through red
+        min_saturation = p('ball_min_saturation', 80).value       # 0-255
+        min_value = p('ball_min_value', 60).value                 # 0-255 (brightness)
+        min_area = p('ball_min_area', 30.0).value                 # pink pixels
+        # shape
+        circularity = p('ball_circularity', 0.85).value           # 4 pi area / perimeter^2: disc 1, square 0.785
+        self.size_tolerance = p('ball_size_tolerance', 1.5).value # circle radius within this factor of the ball's
+        # both
+        self.ball_radius = p('ball_diameter', 0.22).value / 2.0   # size 5 soccer ball
+        self.ground_height = p('ground_height', 0.0).value        # Up of the ground in the drone's local frame
+        self.max_range = p('ball_max_range', 8.0).value
+
+        pose_source = p('pose_source', 'drone').value
+        mavros = p('mavros_namespace', '/mavros').value.rstrip('/')
+
         self.debug = p('publish_debug_image', False).value
 
         self.detector = aruco.ArucoDetector(dictionary)
+        self.pink_detector = ball.PinkDetector(hue_range, min_saturation, min_value, min_area)
+        self.circle_detector = ball.CircleDetector(circularity)
         self.layout = aruco.add_side_markers(
             aruco.platform_layout(platform_ids, platform_offset, platform_size, platform_rotations),
             side_ids, side_offset, side_size, side_rotations)
@@ -92,19 +126,28 @@ class VisionNode(Node):
 
         self.position = None
         self.rpy = None
-        self.create_subscription(Vector3, f'/{self.drone}/position', self.on_position,
-                                 qos_profile_sensor_data)
-        self.create_subscription(Vector3, f'/{self.drone}/attitude', self.on_attitude,
-                                 qos_profile_sensor_data)
+        if pose_source == 'mavros':
+            self.create_subscription(PoseStamped, f'{mavros}/local_position/pose', self.on_mavros_pose,
+                                     qos_profile_sensor_data)
+        elif pose_source == 'drone':
+            self.create_subscription(Vector3, f'/{self.drone}/position', self.on_position,
+                                     qos_profile_sensor_data)
+            self.create_subscription(Vector3, f'/{self.drone}/attitude', self.on_attitude,
+                                     qos_profile_sensor_data)
+        else:
+            raise ValueError(f"pose_source must be 'drone' or 'mavros', got {pose_source!r}")
 
         image_type = CompressedImage if compressed else Image
         self.create_subscription(image_type, image_topic, self.on_image, qos_profile_sensor_data)
 
         self.platform_pub = self.create_publisher(PoseStamped, f'/gcs/vision/{self.drone}/platform', 10)
         self.target_pub = self.create_publisher(PoseStamped, f'/gcs/vision/{self.drone}/target', 10)
+        self.ball_pub = self.create_publisher(PoseStamped, f'/gcs/vision/{self.drone}/ball', 10)
         self.debug_pub = self.create_publisher(Image, f'/gcs/vision/{self.drone}/debug', 1)
 
-        self.get_logger().info(f'Vision for {self.drone} on {image_type.__name__} {image_topic}')
+        self.get_logger().info(
+            f'Vision for {self.drone} on {image_type.__name__} {image_topic}, pose from {pose_source}, '
+            f'ball detection: {self.ball_detection}')
 
     # ---------------------------------------------------------------- inputs
 
@@ -120,10 +163,21 @@ class VisionNode(Node):
     def on_attitude(self, msg):
         self.rpy = (msg.x, msg.y, msg.z)
 
+    def on_mavros_pose(self, msg):
+        p, q = msg.pose.position, msg.pose.orientation
+        self.position = (p.y, p.x, p.z)                 # ENU -> N, E, Up
+        self.rpy = rpy_from_enu(q.x, q.y, q.z, q.w)
+
     def decode(self, msg):
+        """Image message -> BGR, or single channel if the camera streams grey."""
         if isinstance(msg, CompressedImage):
-            return cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_GRAYSCALE)
-        return self.bridge.imgmsg_to_cv2(msg, desired_encoding='mono8')
+            img = cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_UNCHANGED)
+            if img is not None and img.ndim == 3 and img.shape[2] == 4:
+                img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
+            return img
+        if msg.encoding in ('mono8', '8UC1'):
+            return self.bridge.imgmsg_to_cv2(msg, desired_encoding='mono8')
+        return self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
 
     # ------------------------------------------------------------ processing
 
@@ -133,13 +187,15 @@ class VisionNode(Node):
                                    throttle_duration_sec=5.0)
             return
 
-        gray = self.decode(msg)
-        if gray is None:
+        img = self.decode(msg)
+        if img is None:
             return
+        gray = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
         detections = self.detector.detect(gray)
         to_local = CameraToLocal(self.r_body_cam, self.t_body_cam, self.position, self.rpy)
         axes = []
+        found = None
 
         if self.detect_platform:
             result = aruco.solve_platform(detections, self.layout, self.K, self.D)
@@ -168,8 +224,62 @@ class VisionNode(Node):
                     f'target N={center[0]:.2f} E={center[1]:.2f} U={center[2]:.2f} '
                     f'range={t[2]:.2f}m', throttle_duration_sec=1.0)
 
+        if self.ball_detection != 'off':
+            found = self.find_ball(img, gray, to_local)
+
         if self.debug:
-            self.publish_debug(gray, detections, axes)
+            self.publish_debug(img, detections, axes, found)
+
+    def find_ball(self, img, gray, to_local):
+        """Publish the ball if it is in view. Returns (candidates, pick) for the debug image:
+        pick is (blob, local centre) or None."""
+        camera = to_local.point((0.0, 0.0, 0.0))
+
+        if self.ball_detection == 'colour':
+            if img.ndim == 2:
+                self.get_logger().warn("The camera streams grey: use ball_detection 'shape'",
+                                       throttle_duration_sec=10.0)
+                return None
+            blobs, _ = self.pink_detector.detect(img)
+            candidates = blobs[:1]      # the biggest pink blob is the ball
+
+        else:
+            # Only circles about the size the ball should be, from straight below (nearest)
+            # to the farthest ground in view (an image corner).
+            height = camera[2] - (self.ground_height + self.ball_radius)
+            if height < 0.3:
+                return None             # on the ground
+            h, w = gray.shape[:2]
+            farthest = height
+            for u, v in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+                ray = to_local.point(ball.pixel_ray(u, v, self.K, self.D)) - camera
+                corner = ball.ball_on_ground(camera, ray, self.ground_height + self.ball_radius, self.max_range)
+                farthest = self.max_range if corner is None else max(farthest, float(np.linalg.norm(corner - camera)))
+            near = ball.expected_radius_px(self.K, self.ball_radius, height)
+            far = ball.expected_radius_px(self.K, self.ball_radius, farthest)
+            blobs = candidates = self.circle_detector.detect(
+                gray, far / self.size_tolerance, near * self.size_tolerance)
+
+        for blob in candidates:
+            ray = ball.pixel_ray(blob.u, blob.v, self.K, self.D)
+            center = ball.ball_on_ground(camera, to_local.point(ray) - camera,
+                                         self.ground_height + self.ball_radius, self.max_range)
+            if center is None:
+                continue
+            distance = float(np.linalg.norm(center - camera))
+            size = blob.radius / ball.expected_radius_px(self.K, self.ball_radius, distance)
+
+            if self.ball_detection == 'shape' and not 1.0 / self.size_tolerance <= size <= self.size_tolerance:
+                self.get_logger().info(f'circle at {distance:.1f} m is {size:.1f}x the size of the ball: ignored',
+                                       throttle_duration_sec=2.0)
+                continue
+
+            self.publish(self.ball_pub, center, 0.0)
+            self.get_logger().info(
+                f'ball N={center[0]:.2f} E={center[1]:.2f} U={center[2]:.2f} '
+                f'({distance:.2f} m away, {size:.2f}x the expected size)', throttle_duration_sec=1.0)
+            return blobs, (blob, center)
+        return blobs, None
 
     def publish(self, pub, center, yaw):
         msg = PoseStamped()
@@ -193,10 +303,12 @@ class VisionNode(Node):
         M[1, 2] += (size[1] - height) / 2.0
         return M, size
 
-    def publish_debug(self, gray, detections, axes):
+    def publish_debug(self, frame, detections, axes, found=None):
         # Turn the image first and draw after, so the id labels stay upright.
-        M, size = self.debug_rotation(gray.shape[1], gray.shape[0])
-        img = cv2.cvtColor(cv2.warpAffine(gray, M, size), cv2.COLOR_GRAY2BGR)
+        M, size = self.debug_rotation(frame.shape[1], frame.shape[0])
+        img = cv2.warpAffine(frame, M, size)
+        if img.ndim == 2:
+            img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
 
         def to_view(px):
             return np.asarray(px, dtype=np.float64).reshape(-1, 2) @ M[:, :2].T + M[:, 2]
@@ -226,6 +338,19 @@ class VisionNode(Node):
                                     (z, drawable[3], (255, 0, 0))):
                 if ok:
                     cv2.line(img, o, end, colour, 3)
+        if found is not None:
+            # Candidates (pink blobs / circles): thin orange outline; the ball: green circle
+            blobs, pick = found
+            for blob in blobs:
+                outline = to_view(blob.contour.reshape(-1, 2)).astype(np.int32)
+                cv2.polylines(img, [outline], True, (0, 165, 255), 1)
+            if pick is not None:
+                blob, center = pick
+                u, v = to_view([blob.u, blob.v])[0]
+                cv2.circle(img, (int(round(u)), int(round(v))), int(round(blob.radius)), (0, 255, 0), 2)
+                cv2.putText(img, f'ball N{center[0]:.2f} E{center[1]:.2f}',
+                            (int(round(u - blob.radius)), int(round(v - blob.radius - 6))),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
         self.debug_pub.publish(self.bridge.cv2_to_imgmsg(img, encoding='bgr8'))
 
 

@@ -45,6 +45,27 @@ def quaternion_to_yaw(x, y, z, w):
     return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
 
 
+def quaternion_to_matrix(x, y, z, w):
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+# ENU -> NED axes, and FRD -> FLU axes (both their own inverse)
+_ENU_TO_NED = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]])
+_FRD_TO_FLU = np.diag([1.0, -1.0, -1.0])
+
+
+def rpy_from_enu(x, y, z, w):
+    """PX4 (roll, pitch, yaw) in NED/FRD from a MAVROS orientation (ENU/FLU quaternion),
+    as the child's /attitude reports them."""
+    r = _ENU_TO_NED @ quaternion_to_matrix(x, y, z, w) @ _FRD_TO_FLU
+    return (math.atan2(r[2, 1], r[2, 2]),
+            -math.asin(max(-1.0, min(1.0, r[2, 0]))),
+            math.atan2(r[1, 0], r[0, 0]))
+
+
 def camera_mount(camera_yaw_deg, offset_frd):
     """Rotation and translation of a downward-facing camera in the body frame.
 

@@ -2,7 +2,7 @@
 <package format="3">
   <name>opossum_gcs</name>
   <version>0.1.0</version>
-  <description>Ground control station for the Opossum parent/child drone system: mission orchestration and ArUco vision.</description>
+  <description>Ground control station for the Opossum parent/child drone system: ball-search mission, ArUco and pink-ball vision.</description>
   <maintainer email="elind1@berkeley.edu">Eric Lind</maintainer>
   <license>UNLICENSED</license>
 
@@ -14,6 +14,7 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>opossum_interfaces</exec_depend>
+  <exec_depend>mavros_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>

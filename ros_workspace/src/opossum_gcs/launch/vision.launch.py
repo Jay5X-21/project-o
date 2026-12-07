@@ -24,12 +24,13 @@ def generate_launch_description():
             'child', default_value='true', description='run child_vision'),
         DeclareLaunchArgument(
             'parent', default_value='false',
-            description='run parent_vision (needs the Jetson streaming the RealSense)'),
+            description='run parent_vision (needs realsense2_camera running on the Jetson)'),
 
-        # Camera board UDP stream -> /drone_<ID>/camera/image_raw[/compressed], camera_info
+        # Child camera board UDP stream -> /drone_<ID>/camera/image_raw[/compressed], camera_info
         Node(package='camera_bridge', executable='camera_bridge', name='camera_bridge',
              parameters=[{'calibration_file': ParameterValue(
                  LaunchConfiguration('calibration'), value_type=str)}],
+             condition=IfCondition(LaunchConfiguration('child')),
              output='screen'),
 
         Node(package='opossum_gcs', executable='vision_node', name='child_vision',

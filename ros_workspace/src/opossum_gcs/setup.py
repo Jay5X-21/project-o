@@ -27,6 +27,8 @@ setup(
             'hop_test_node = opossum_gcs.hop_test_node:main',
             'viz_node = opossum_gcs.viz_node:main',
             'coordinator = opossum_gcs.coordinator:main',
+            'sim_node = opossum_gcs.sim_node:main',
+            'child_ball_test = opossum_gcs.child_ball_test:main',
         ],
     },
 )
