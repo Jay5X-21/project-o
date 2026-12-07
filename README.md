@@ -226,6 +226,37 @@ ros2 topic pub --once /gcs/drone_1/config std_msgs/msg/String "{data: 'CONFIG_SO
 
 ## Drone API (ESP32 firmware reference)
 
+## Manhattan distance controller (`reciever/manhattan_controller`)
+
+Flies the child to a goal **one axis at a time** (path length = |dx| + |dy| + |dz|).
+Default order is `auto`: climb first if the goal is higher, otherwise move X, then Y, and descend last.
+Each setpoint is at most `lookahead` m ahead of the drone; PX4 does the actual position control.
+Setpoints are only sent while `/drone_1/state` is `mission`, and stop if position telemetry goes stale.
+
+```bash
+ros2 run reciever manhattan_controller                      # defaults
+ros2 run reciever manhattan_controller --ros-args -p axis_order:=xyz -p tolerance:=0.05 -p lookahead:=0.3
+
+# after COMMAND_ARM + COMMAND_MISSION_START, send a goal (x north, y east, z up, metres):
+ros2 topic pub --once /gcs/drone_1/manhattan_goal geometry_msgs/msg/PoseStamped "{pose: {position: {x: 1.0, y: 0.5, z: 1.2}}}"
+ros2 topic echo /gcs/drone_1/manhattan_status               # moving_x / moving_y / moving_z / arrived ...
+```
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `drone_name` | `drone_1` | Topic prefix |
+| `tolerance` | `0.10` | Per-axis "close enough" (m) |
+| `lookahead` | `0.50` | Max distance of a setpoint from the drone (m) — limits speed |
+| `axis_order` | `auto` | `auto` or any order of `xyz` |
+| `rate` | `20.0` | Control loop (Hz) |
+| `yaw` | `0.0` | Heading held during moves (rad, 0 = north) |
+| `position_timeout` | `0.5` | Stop sending if no position for this long (s) |
+| `require_mission_state` | `true` | Only send setpoints in `mission` state |
+| `mission_start_delay` | `7.0` | Wait this long after entering `mission` (firmware arms + climbs to 1.5 m first) (s) |
+| `goal_x/y/z` | unset | Optional goal at launch |
+
+Logic tests (no ROS needed): `cd ros_workspace/gcs/src/reciever && python3 -m pytest test/`
+
 The child firmware uses `DRONE_ID` to generate every topic name. The current firmware is configured as drone 1, so the topic names below use `/drone_1` and `/gcs/drone_1`. Change `DRONE_ID` in `child/firmware/main/main.c` and rebuild for another drone ID.
 
 Subscribers use the best-effort QoS profile. Publishers are initialized with the default micro-ROS/rcl publisher QoS unless otherwise noted.
