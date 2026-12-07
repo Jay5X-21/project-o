@@ -98,10 +98,9 @@ def make_plate(p):
     cv2.circle(plate, (n // 2, n // 2), int(0.012 / PLATE_RES), 40, -1)    # latch
     dictionary = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, p['dictionary']))
     layout = aruco.platform_layout(p['platform_marker_ids'], p['platform_marker_offset'],
-                                   p['platform_marker_rotations_deg'])
-    size = p['platform_marker_size']
+                                   p['platform_marker_size'], p['platform_marker_rotations_deg'])
     side = 240
-    for marker_id, (center, rotation) in layout.items():
+    for marker_id, (center, rotation, size) in layout.items():
         if hasattr(cv2.aruco, 'generateImageMarker'):
             img = cv2.aruco.generateImageMarker(dictionary, marker_id, side)
         else:
@@ -273,7 +272,7 @@ def main():
 
         tags = None
         if not (args.no_tags or args.no_loop):
-            pts = aruco.platform_points(detector.detect(gray), layout, p['platform_marker_size'])
+            pts = aruco.platform_points(detector.detect(gray), layout)
             if pts is not None:
                 tags = pts[:2]
 

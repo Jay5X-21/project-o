@@ -95,6 +95,20 @@ def solve_marker(image_corners, size, K, D):
     return cv2.Rodrigues(rvec)[0], tvec.reshape(3)
 
 
+def platform_points(detections, layout):
+    """Corners of the visible platform markers, each at its own size:
+    (platform-frame points, image points, used ids), or None when no
+    platform marker is in view. `layout` is from platform_layout /
+    add_side_markers."""
+    used = [i for i in detections if i in layout]
+    if not used:
+        return None
+    obj = np.vstack([marker_corners(size, center, rotation)
+                     for center, rotation, size in (layout[i] for i in used)])
+    img = np.vstack([detections[i] for i in used])
+    return obj, img, used
+
+
 def solve_platform(detections, layout, K, D, max_reproj_m=0.005):
     """Pose of the platform frame in the camera frame using every visible
     platform marker at once, of any size -> (R, t, used_ids, reproj_err_px)
@@ -106,12 +120,10 @@ def solve_platform(detections, layout, K, D, max_reproj_m=0.005):
     more pixels the closer the camera gets, so a pixel limit rejects every
     fit below some height. 5 mm is the old 3 px limit at 0.6 m.
     """
-    points = platform_points(detections, layout, size)
+    points = platform_points(detections, layout)
     if points is None:
         return None
-    obj = np.vstack([marker_corners(size, center, rotation)
-                     for center, rotation, size in (layout[i] for i in used)])
-    img = np.vstack([detections[i] for i in used])
+    obj, img, used = points
 
     ok, rvec, tvec = cv2.solvePnP(obj, img, K, D, flags=cv2.SOLVEPNP_IPPE)
     if not ok:

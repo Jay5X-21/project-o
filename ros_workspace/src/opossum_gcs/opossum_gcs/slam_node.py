@@ -69,7 +69,7 @@ class SlamNode(Node):
         platform_ids = p('platform_marker_ids', [0, 1, 2, 3]).value
         platform_offset = p('platform_marker_offset', 0.06).value
         platform_rotations = p('platform_marker_rotations_deg', [0.0, 0.0, 0.0, 0.0]).value
-        self.platform_size = p('platform_marker_size', 0.03048).value
+        platform_size = p('platform_marker_size', 0.03048).value
         self.prior_timeout = p('prior_timeout', 0.5).value
         self.debug = p('publish_debug_image', False).value
         self.forward = p('forward_to_px4', False).value
@@ -85,7 +85,7 @@ class SlamNode(Node):
                                     for f in fields(SlamParams)})
 
         self.detector = aruco.ArucoDetector(dictionary)
-        self.layout = aruco.platform_layout(platform_ids, platform_offset, platform_rotations)
+        self.layout = aruco.platform_layout(platform_ids, platform_offset, platform_size, platform_rotations)
         self.r_body_cam, self.t_body_cam = camera_mount(camera_yaw_deg, camera_offset)
         self.frame_id = f'{self.drone}/local'
         self.bridge = CvBridge()
@@ -183,7 +183,7 @@ class SlamNode(Node):
 
         tags = None
         if self.use_tags:
-            pts = aruco.platform_points(self.detector.detect(gray), self.layout, self.platform_size)
+            pts = aruco.platform_points(self.detector.detect(gray), self.layout)
             if pts is not None:
                 tags = pts[:2]
 
