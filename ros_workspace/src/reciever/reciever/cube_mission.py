@@ -12,10 +12,12 @@ platform z minus the launch z (read while docked) is the height above the
 docked position.
 
 Landing: the tag fixes steer the setpoint over the platform centre, and it only
-comes down while the drone is within ALIGN_TOLERANCE of it. Below BLIND_HEIGHT
-the markers leave the camera frame, so the last fix is used. At CUT_HEIGHT
-above the docked height the motors are cut (COMMAND_KILL, a force disarm: a
-plain disarm is refused while PX4 thinks it's flying).
+comes down while the drone is centred on it, to a tolerance that shrinks with
+height as the camera's view does. Well off centre, it climbs to keep the
+platform in view. Below BLIND_HEIGHT the markers leave the camera frame, so the
+last fix is used. At CUT_HEIGHT above the docked height, centred, the motors
+are cut (COMMAND_KILL, a force disarm: a plain disarm is refused while PX4
+thinks it's flying).
 """
 
 import math
@@ -35,15 +37,27 @@ TAKEOFF_WAIT = 7.0      # s, the firmware's own climb
 REACH_TOLERANCE = 0.1   # m
 LEG_TIMEOUT = 15.0      # s per leg before moving on anyway
 
-SEARCH_HEIGHT = 0.6     # m, where to wait for a fix: the 1.2 in tags are too small from higher
-DESCENT_RATE = 0.15     # m/s
-MAX_XY_SPEED = 0.3      # m/s, setpoint slew toward the platform centre
-ALIGN_TOLERANCE = 0.05  # m, only descend (and cut) while this close to the platform centre
-FRESH_AGE = 0.5         # s, an older fix doesn't count as seeing the platform
-BLIND_HEIGHT = 0.12     # m, below this the markers leave the frame: finish on the last fix
-CUT_HEIGHT = 0.03       # m above the docked height at which the motors are cut
+SEARCH_HEIGHT = 0.4     # m, where to wait for a fix: the 1.2 in tags are too small from higher
+DESCENT_RATE = 0.25     # m/s, above SLOW_HEIGHT
+SLOW_HEIGHT = 0.3       # m, below this descend at FINAL_DESCENT_RATE (both drifts in
+                        #   logs 76/77 started around 0.3-0.4 m, coming down at 0.25 m/s)
+FINAL_DESCENT_RATE = 0.1  # m/s
+LEAD_TIME = 1.0         # s, the setpoint may lead the drone down by rate x this. PX4 trails a
+                        #   moving position setpoint by about rate / MPC_Z_P (1.0)
+CLIMB_RATE = 0.05       # m/s, climb while well off centre, to widen the camera's view
+MAX_XY_SPEED = 0.09     # m/s, setpoint slew toward the platform centre
+# Only descend (and cut) while this close to the platform centre. The camera
+# sees less the lower it is (about +-0.64 x its height across the narrow side
+# of the image), so the tolerance shrinks with height: ALIGN_RATIO x height,
+# between ALIGN_MIN and ALIGN_TOLERANCE. More than twice off: climb.
+ALIGN_TOLERANCE = 0.09  # m
+ALIGN_RATIO = 0.4
+ALIGN_MIN = 0.04        # m
+FRESH_AGE = 0.2         # s, an older fix doesn't count as seeing the platform
+BLIND_HEIGHT = 0.03     # m, below this the markers leave the frame: finish on the last fix
+CUT_HEIGHT = 0.02       # m above the docked height at which the motors are cut
 SINK = 0.1              # m, how far below the docked height the setpoint may go (ground effect)
-LAND_TIMEOUT = 45.0     # s, PX4 land in place (COMMAND_ELAND) if not down by then
+LAND_TIMEOUT = 55.0     # s, PX4 land in place (COMMAND_ELAND) if not down by then
 RATE = 10.0             # Hz
 
 
@@ -126,26 +140,38 @@ class CubeMission(Node):
             height = z - hz
             fresh = self.platform_time is not None and now - self.platform_time < FRESH_AGE
 
-            if fresh or (self.platform is not None and height < BLIND_HEIGHT):
+            if self.platform is not None:
+                # Steer over the platform centre (the last one seen, if out of view).
                 px, py = self.platform
+                dx, dy = px - sp[0], py - sp[1]
+                k = min(1.0, MAX_XY_SPEED * dt / max(math.hypot(dx, dy), 1e-9))
+                sp[0] += k * dx
+                sp[1] += k * dy
                 error = math.hypot(x - px, y - py)
-                if height < CUT_HEIGHT and error < ALIGN_TOLERANCE:
+
+            if fresh or (self.platform is not None and height < BLIND_HEIGHT):
+                tol = max(ALIGN_MIN, min(ALIGN_TOLERANCE, ALIGN_RATIO * height))
+                if height < CUT_HEIGHT and error < tol:
                     log.info(f'{height:.3f} m above docked, {error:.3f} m off centre: '
                              'cutting the motors')
                     for _ in range(3):
                         self.send_command('COMMAND_KILL')
                         time.sleep(0.1)
                     return True
-                # Steer over the platform centre; come down only while centred,
-                # or the platform can slide out of the shrinking view.
-                dx, dy = px - sp[0], py - sp[1]
-                k = min(1.0, MAX_XY_SPEED * dt / max(math.hypot(dx, dy), 1e-9))
-                sp[0] += k * dx
-                sp[1] += k * dy
-                if error < ALIGN_TOLERANCE:
-                    sp[2] = max(sp[2] - DESCENT_RATE * dt, hz - SINK)
+                if error < tol:
+                    # Descend. The lead limit makes the switch to the slow rate
+                    # take effect: otherwise the setpoint stays 25 cm ahead and
+                    # the drone keeps coming down fast.
+                    rate = DESCENT_RATE if height > SLOW_HEIGHT else FINAL_DESCENT_RATE
+                    sp[2] = max(sp[2] - rate * dt, z - rate * LEAD_TIME, hz - SINK)
+                elif error > 2 * tol:
+                    # Drifting off: climb to keep the platform in view while
+                    # the drone re-centres, instead of losing it low down.
+                    climb = min(max(sp[2], z) + CLIMB_RATE * dt, hz + SEARCH_HEIGHT)
+                    sp[2] = max(sp[2], climb)
                 log.info(f'{"tags" if fresh else "blind"}: height {height:.3f} m, '
-                         f'off centre {error:.3f} m', throttle_duration_sec=1.0)
+                         f'off centre {error:.3f} m (tolerance {tol:.3f})',
+                         throttle_duration_sec=1.0)
             else:
                 # No platform in view: go to SEARCH_HEIGHT (down, or back up if
                 # the fix was lost lower) and wait for one.
