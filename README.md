@@ -76,10 +76,12 @@ The child's annotated camera feed is on `/gcs/vision/drone_2/debug` (view it wit
 platform and sweeps the left half of the 40 x 40 ft field, the parent (PX4 through MAVROS on
 its Jetson) sweeps the right half, and when either camera finds the pink ball the parent comes
 down low next to it with the child hovering above. Then the parent lands, then the child.
-Start it from the RViz panel (START MISSION) or with:
+Its settings are the `coordinator` section of `config/gcs.yaml`; there are no defaults in the
+code, so a parameter missing from the file stops the node with its name. Start the mission from
+the RViz panel (START MISSION) or with:
 
 ```bash
-ros2 run opossum_gcs coordinator
+ros2 launch opossum_gcs coordinator.launch.py
 ros2 action send_goal /coordinator/mission opossum_interfaces/action/Mission "{child_id: 1}" --feedback
 ```
 

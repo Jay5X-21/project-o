@@ -46,6 +46,51 @@ mission:
     lost_timeout: 3.0           # stale this long while high = lost
     height_jump_reset: 0.08     # rangefinder crossing the platform edge: snap, don't blend
 
+# Ball-search coordinator (ros2 launch opossum_gcs coordinator.launch.py). It has no defaults
+# in code: every parameter below must be here, or the node stops and names the missing one.
+coordinator:
+  ros__parameters:
+    # Drones
+    child_id: 1                       # DRONE_ID in the child firmware
+    parent_name: drone_2              # the parent's name on the vision topics
+    parent_mavros: /mavros            # /<namespace>/mavros if MAVROS runs in a namespace
+
+    # Search field in the mission frame (m): [forward_min, forward_max, right_min, right_max].
+    # 40 x 40 ft straight ahead of the drones, centred on them.
+    search_area: [0.0, 12.19, -6.1, 6.1]
+    # Direction of "forward", clockwise from North in the parent's PX4 frame. .nan: the parent's heading at start.
+    field_heading_deg: .nan
+    # The same direction in the child's PX4 frame. .nan: same as the parent (both PX4s share North).
+    child_field_heading_deg: .nan
+    child_side: left                  # half the child searches; the parent takes the other
+    lane_spacing: 1.5                 # keep at or below the narrower camera's ground footprint
+    lane_gap: 3.0                     # distance between the two innermost lanes
+    min_separation: 2.0               # closer than this while searching: land both
+
+    # Heights in m above each drone's start point. Keep the child above the parent.
+    child_search_height: 2.0
+    parent_search_height: 1.5
+    parent_meet_height: 0.75
+    child_meet_gap: 0.5               # child hovers this far above the parent
+    meet_standoff: 1.5                # meet this far short of the ball, toward the start
+    meet_hold_time: 5.0               # hover together this long (docking goes here later)
+    child_land_offset: 1.0            # child steps aside this far before landing; 0.0 = lands on the parent
+    platform_height: 0.2              # child's start (the parent's platform) above the ground; only for RViz
+
+    # Flight
+    rate: 10.0                        # Hz, setpoint stream to both drones
+    lookahead: 1.0                    # max setpoint distance ahead of a drone: about 1 m/s
+    waypoint_tolerance: 0.3
+    child_takeoff_time: 7.0           # firmware arms and climbs on its own for ~6.5 s
+    leg_timeout: 60.0
+    search_timeout: 300.0
+    land_timeout: 30.0
+
+    # Ball detection from vision_node. target (ArUco marker 10) is handy for testing without the ball.
+    ball_topic: ball
+    confirm_detections: 3             # detections within confirm_window before it counts
+    confirm_window: 2.0
+
 # Marker set shared by both cameras (keep in sync between the two nodes)
 #   Dictionary DICT_4X4_50. Platform markers 1.2 in, in a plus around the latch:
 #   ids and rotations are listed [front, right, back, left]. A rotation is how far
