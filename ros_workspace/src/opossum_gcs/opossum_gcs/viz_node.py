@@ -12,12 +12,10 @@ Subscribes
     /gcs/<drone>/control          PoseStamped  setpoint sent to the drone
     /gcs/vision/<drone>/platform  PoseStamped  raw platform fixes
     /gcs/vision/<drone>/target    PoseStamped  task marker
-    /gcs/servo/<drone>/target     PoseStamped  servo hover point (filtered platform + hover_height)
-    /gcs/servo/<drone>/status     String
 Publishes
     TF map -> <drone>/base_link   body pose, x forward, y left, z up
-    /gcs/viz/<drone>/markers      MarkerArray  drone, setpoint, platform, hover point,
-                                               task marker, label, compass
+    /gcs/viz/<drone>/markers      MarkerArray  drone, setpoint, platform, task marker,
+                                               label, compass
     /gcs/viz/<drone>/path         Path         recent flight path
 """
 
@@ -111,12 +109,9 @@ class VizNode(Node):
         self.attitude = None
         self.state = None
         self.battery = None
-        self.servo_status = None
-        self.servo_status_time = None
         self.setpoint = Fix()
         self.platform = Fix()
         self.task = Fix()
-        self.hover = Fix()
         self.path = Path()
         self.path.header.frame_id = self.frame
 
@@ -131,9 +126,6 @@ class VizNode(Node):
         self.create_subscription(PoseStamped, f'/gcs/vision/{d}/platform', self.on_platform, 10)
         self.create_subscription(PoseStamped, f'/gcs/vision/{d}/target',
                                  lambda m: self.task.update(m, self.now()), 10)
-        self.create_subscription(PoseStamped, f'/gcs/servo/{d}/target',
-                                 lambda m: self.hover.update(m, self.now()), 10)
-        self.create_subscription(String, f'/gcs/servo/{d}/status', self.on_servo_status, 10)
 
         self.tf = TransformBroadcaster(self)
         self.marker_pub = self.create_publisher(MarkerArray, f'/gcs/viz/{d}/markers', 10)
@@ -173,10 +165,6 @@ class VizNode(Node):
 
     def on_platform(self, msg):
         self.platform.update(msg, self.now())
-
-    def on_servo_status(self, msg):
-        self.servo_status = msg.data
-        self.servo_status_time = self.now()
 
     # --------------------------------------------------------------- outputs
 
@@ -223,7 +211,6 @@ class VizNode(Node):
         out.markers += self.drone_markers(now)
         out.markers += self.setpoint_markers(now)
         out.markers += self.platform_markers(now)
-        out.markers += self.hover_markers(now)
         out.markers += self.task_markers(now)
         self.marker_pub.publish(out)
 
@@ -280,9 +267,6 @@ class VizNode(Node):
         lines = [f'{self.drone}:{(self.state or "?").upper()}', f'U={z:.2f}m']
         if self.battery is not None and self.battery >= 0:
             lines[-1] += f',batt={self.battery}%'
-        if self.servo_status_time is not None and now - self.servo_status_time < 2.0:
-            status = self.servo_status
-            lines.append('wait' if status.startswith('wait') else status.replace(' ', ''))
         if now - self.position_time > 1.0:
             lines.append(f'NO_TELEMETRY_{now - self.position_time:.0f}s')
         label.text = '\n'.join(lines)
@@ -328,22 +312,6 @@ class VizNode(Node):
         fwd.scale.x, fwd.scale.y, fwd.scale.z = 0.008, 0.02, 0.025
         fwd.color = colour((1.0, 0.25, 0.2), alpha)
         return [plate, fwd]
-
-    def hover_markers(self, now):
-        if self.hover.age(now) > 1.0:
-            return [self.delete('hover', 0), self.delete('hover', 1)]
-        cyan = (0.2, 0.85, 1.0)
-        x, y, z = self.hover.xyz
-        sphere = self.marker('hover', 0, Marker.SPHERE)
-        sphere.pose.position = point(x, y, z)
-        sphere.scale.x = sphere.scale.y = sphere.scale.z = 0.1   # ~ 2 x hover_tolerance
-        sphere.color = colour(cyan, 0.3)
-        drop = self.marker('hover', 1, Marker.LINE_LIST)
-        drop.scale.x = 0.004
-        drop.color = colour(cyan, 0.6)
-        floor = self.platform.xyz[2] if self.platform.xyz is not None else 0.0
-        drop.points = [point(x, y, z), point(x, y, floor)]
-        return [sphere, drop]
 
     def task_markers(self, now):
         if self.task.xyz is None:

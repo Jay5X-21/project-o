@@ -2,7 +2,7 @@
 <package format="3">
   <name>opossum_rviz</name>
   <version>0.1.0</version>
-  <description>RViz layout and control panel for the Opossum GCS: Takeoff + Servo, E-Land and Kill buttons.</description>
+  <description>RViz layout and control panel for the Opossum GCS: E-Land and Kill buttons.</description>
   <maintainer email="elind1@berkeley.edu">Eric Lind</maintainer>
   <license>UNLICENSED</license>
 

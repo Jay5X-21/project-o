@@ -2,9 +2,8 @@
 
     ros2 launch opossum_rviz rviz.launch.py
 
-Run it next to the vision and servo launches:
+Run it next to the vision launch:
     ros2 launch opossum_gcs vision.launch.py
-    ros2 launch opossum_gcs platform_servo.launch.py
 """
 
 import os

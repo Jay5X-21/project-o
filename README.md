@@ -68,28 +68,6 @@ ros2 topic pub --once /gcs/mission/start std_msgs/msg/Empty
 
 The child's annotated camera feed is on `/gcs/vision/drone_2/debug` (view it with `rqt_image_view`).
 
-### Child platform hover (visual servo)
-
-Start with the child disarmed on the platform. It arms and takes off as soon as this
-launches, then holds 0.3 m above the platform centre, using only its own camera's
-platform fixes:
-
-```bash
-ros2 launch opossum_gcs platform_servo.launch.py
-ros2 topic echo /gcs/servo/drone_1/error     # drone minus hover point (N, E, Up)
-# Ctrl-C lands it in place (stop_command in gcs.yaml)
-```
-
-After the firmware's takeoff climb, the child comes down to `search_height` (0.6 m) over
-the launch point. From 1.5 m the 1.2 in tags are too small to detect. Once `child_vision`
-sees the platform, `platform_servo_node` filters the platform centre in the child's local
-frame and moves the setpoint to `hover_height` above it. It centres before it descends.
-Each fix is the drone's position plus what the camera sees, so if the child's position
-estimate drifts, the setpoint drifts with it and the child stays over the platform. If the
-markers drop out, the child holds still. If they stay gone for `lost_timeout`, it climbs
-back to `search_height` over the last platform position. Tuning is in the
-`platform_servo` block of `gcs.yaml`, and the control law is in `opossum_gcs/servo.py`.
-
 ## Mission
 
 Every move is **Manhattan**: one axis at a time, climbing before horizontal moves and

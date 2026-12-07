@@ -2,6 +2,6 @@
   <class name="opossum_rviz/OpossumPanel"
          type="opossum_rviz::OpossumPanel"
          base_class_type="rviz_common::Panel">
-    <description>Opossum GCS: Takeoff + Servo, E-Land and Kill buttons.</description>
+    <description>Opossum GCS: E-Land and Kill buttons.</description>
   </class>
 </library>
