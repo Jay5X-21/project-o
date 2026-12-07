@@ -24,13 +24,14 @@ def generate_launch_description():
             'child', default_value='true', description='run child_vision'),
         DeclareLaunchArgument(
             'parent', default_value='false',
-            description='run parent_vision (needs realsense2_camera running on the Jetson)'),
+            description='run parent_vision (needs the Jetson streaming the RealSense)'),
+        DeclareLaunchArgument(
+            'slam', default_value='true', description='run child_slam (ground SLAM on the child camera)'),
 
-        # Child camera board UDP stream -> /drone_<ID>/camera/image_raw[/compressed], camera_info
+        # Camera board UDP stream -> /drone_<ID>/camera/image_raw[/compressed], camera_info
         Node(package='camera_bridge', executable='camera_bridge', name='camera_bridge',
              parameters=[{'calibration_file': ParameterValue(
                  LaunchConfiguration('calibration'), value_type=str)}],
-             condition=IfCondition(LaunchConfiguration('child')),
              output='screen'),
 
         Node(package='opossum_gcs', executable='vision_node', name='child_vision',
@@ -38,6 +39,9 @@ def generate_launch_description():
              output='screen'),
         Node(package='opossum_gcs', executable='vision_node', name='parent_vision',
              parameters=[config], condition=IfCondition(LaunchConfiguration('parent')),
+             output='screen'),
+        Node(package='opossum_gcs', executable='slam_node', name='child_slam',
+             parameters=[config], condition=IfCondition(LaunchConfiguration('slam')),
              output='screen'),
 
         # RViz: drone_1's local frame is "map" (drone_pose_visualizer publishes

@@ -216,3 +216,32 @@ viz:
     parent_name: drone_2
     parent_size: 0.45                 # parent motor to motor, diagonal
     camera_half_fov_deg: 30.0         # camera footprint drawn under each drone: radius = height * tan(this)
+# Ground SLAM on the child's camera: position from ground features, with the
+# parent's platform tags as the only fixed reference (SLAM_README.md).
+# Any field of SlamParams in ground_slam.py can also be set here.
+child_slam:
+  ros__parameters:
+    drone: drone_1
+    image_topic: /drone_1/camera/image_raw/compressed
+    camera_info_topic: /drone_1/camera/camera_info
+    compressed: true
+    calibration_file: childcalib.json
+    camera_yaw_deg: 0.0
+    camera_offset: [0.0, 0.0, 0.0]
+    dictionary: DICT_4X4_50
+    use_tags: true
+    platform_marker_ids: [2, 6, 3, 5]
+    platform_marker_size: 0.02794
+    platform_marker_offset: 0.043488
+    platform_marker_rotations_deg: [90.0, 180.0, 270.0, 270.0]
+    platform_height: 0.15       # MEASURE: platform top above the ground, parent landed
+    platform_half_size: 0.08    # half the width of the platform top
+    parent_radius: 0.35         # the parent's body around the platform: no ground landmarks inside
+    publish_debug_image: true
+    forward_to_px4: false       # true: send the pose to the child's firmware for EKF2 (SLAM_README.md)
+    px4_rate_hz: 20.0
+    publish_mosaic: true        # /gcs/vision/drone_1/slam/mosaic: the ground stitched from keyframes
+    mosaic_resolution: 0.005    # metres per pixel
+    mosaic_max_px: 4000         # largest side (20 m at 5 mm/px)
+    mosaic_publish_max_px: 1500 # the published image is shrunk to fit; the saved file is not
+    mosaic_file: ''             # e.g. ~/slam_mosaic.png: saved every 10 s while it changes, and at shutdown

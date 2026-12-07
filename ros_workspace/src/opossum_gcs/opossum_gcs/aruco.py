@@ -106,8 +106,8 @@ def solve_platform(detections, layout, K, D, max_reproj_m=0.005):
     more pixels the closer the camera gets, so a pixel limit rejects every
     fit below some height. 5 mm is the old 3 px limit at 0.6 m.
     """
-    used = [i for i in detections if i in layout]
-    if not used:
+    points = platform_points(detections, layout, size)
+    if points is None:
         return None
     obj = np.vstack([marker_corners(size, center, rotation)
                      for center, rotation, size in (layout[i] for i in used)])
