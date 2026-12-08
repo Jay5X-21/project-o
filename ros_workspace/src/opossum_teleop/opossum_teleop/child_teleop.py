@@ -10,9 +10,21 @@ Controls (Mode 2; the right stick moves the drone relative to its nose)
                  it is instead.
     A            KILL: COMMAND_KILL, motors off at once. The drone falls.
     B            land where it is: COMMAND_ELAND (PX4 land mode).
+    Y            land on the parent's platform, guided by its tags (below). Y again, or
+                 any stick, hands the drone back to you where it is.
     left stick   up / down: climb / descend; left / right: turn
     right stick  up / down: forward / back; left / right: slide left / right
     Sticks centred: the drone holds where it is.
+
+Landing on the platform (Y)
+    Needs child_vision running (ros2 launch opossum_gcs vision.launch.py) and the platform
+    in view when you press Y: fly over it first. The landing of reciever/cube_mission.py
+    (docking.py): the drone stops, slides over the platform centre and only comes down
+    while centred on it, climbing back a little if it drifts off. When it is a few cm above
+    the height it took off from, centred, the motors are cut (COMMAND_KILL). No fix for a
+    second: it goes to dock_search_height and waits for one. Not down within dock_timeout:
+    E-LAND. The landing heights are relative to the local Up read at takeoff (X), so Y only
+    works after a takeoff with X, on the ground or on the platform.
 
 How it flies
     The firmware only takes position setpoints (/gcs/<drone>/control), so the sticks move a
@@ -23,7 +35,7 @@ How it flies
 
 Failsafes
     - No /joy for joy_timeout: the sticks count as centred (hold).
-    - No /joy for joy_lost_land while flying: E-LAND.
+    - No /joy for joy_lost_land while flying: E-LAND. A platform landing carries on.
     - Stale position: the setpoint stops moving. If the firmware loses the GCS it lands by itself.
     - The child leaves mission state (E-LAND / KILL from the RViz panel, a firmware failsafe):
       this node stops sending setpoints until X.
@@ -33,13 +45,15 @@ Do not run this while the coordinator or child_ball_test flies the child: they a
 setpoints. Without hardware, run `ros2 run opossum_gcs sim_node` for a simulated child.
 
 Topics (drone = drone_1)
-    in:  /joy, /<drone>/state, /<drone>/position (N, E, Up), /<drone>/attitude (roll, pitch, yaw)
+    in:  /joy, /<drone>/state, /<drone>/position (N, E, Up), /<drone>/attitude (roll, pitch, yaw),
+         /gcs/vision/<drone>/platform (child_vision: platform centre, local frame)
     out: /gcs/<drone>/command, /gcs/<drone>/control
 """
 
 import math
 import signal
 import time
+from dataclasses import fields
 
 import rclpy
 from geometry_msgs.msg import PoseStamped, Vector3
@@ -48,13 +62,17 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Joy
 from std_msgs.msg import String
 
+from opossum_teleop.docking import DockParams, Docking
 from opossum_teleop.sticks import Limits, clamp_setpoint, deadzone, move_setpoint, yaw_to_quaternion
 
 # Phases in which this node streams setpoints to a flying child.
-STREAMING = ('TAKEOFF', 'FLYING')
+STREAMING = ('TAKEOFF', 'FLYING', 'DOCKING')
+
+# Phases that need the controller (losing it lands the drone).
+PILOTED = ('TAKEOFF', 'FLYING')
 
 # Phases in which this node is flying the child (Ctrl-C lands it).
-IN_CHARGE = ('STARTING', 'TAKEOFF', 'FLYING', 'LANDING')
+IN_CHARGE = ('STARTING', 'TAKEOFF', 'FLYING', 'DOCKING', 'LANDING')
 
 
 class Retry:
@@ -105,6 +123,7 @@ class ChildTeleop(Node):
         self.button_takeoff = p('button_takeoff', 2)   # X
         self.button_land = p('button_land', 1)         # B
         self.button_kill = p('button_kill', 0)         # A
+        self.button_dock = p('button_dock', 3)         # Y
         self.deadzone = p('deadzone', 0.1)
         self.joy_timeout = p('joy_timeout', 0.5)
         self.joy_lost_land = p('joy_lost_land', 5.0)
@@ -124,6 +143,10 @@ class ChildTeleop(Node):
         if not self.min_height <= self.takeoff_height <= self.max_height:
             raise ValueError('takeoff_height must be between min_height and max_height')
 
+        # Platform landing: every DockParams field, as dock_<field>
+        self.dock_params = DockParams(**{f.name: p('dock_' + f.name, getattr(DockParams, f.name))
+                                         for f in fields(DockParams)})
+
         d = self.drone
         self.command_pub = self.create_publisher(String, f'/gcs/{d}/command', 10)
         self.control_pub = self.create_publisher(PoseStamped, f'/gcs/{d}/control', 10)
@@ -131,6 +154,8 @@ class ChildTeleop(Node):
         self.create_subscription(Vector3, f'/{d}/position', self.on_position, qos_profile_sensor_data)
         self.create_subscription(Vector3, f'/{d}/attitude', self.on_attitude, qos_profile_sensor_data)
         self.create_subscription(Joy, p('joy_topic', 'joy'), self.on_joy, 10)
+        self.create_subscription(PoseStamped, p('platform_topic', f'/gcs/vision/{d}/platform'),
+                                 self.on_platform, 10)
 
         # Telemetry
         self.state = None
@@ -138,6 +163,8 @@ class ChildTeleop(Node):
         self.position_time = None
         self.heading = None          # PX4 yaw: clockwise from North
         self.heading_time = None
+        self.platform = None         # (North, East) of the platform centre, from the last tag fix
+        self.platform_time = None
 
         # Controller
         self.axes = []
@@ -151,12 +178,14 @@ class ChildTeleop(Node):
         self.limits = None           # fence and speeds of the current flight
         self.setpoint = None         # (North, East, Up)
         self.setpoint_heading = None
+        self.docked_up = None        # local Up at takeoff: the height the platform landing aims for
+        self.docking = None          # Docking while landing on the platform
         self.last_tick = time.monotonic()
 
         self.create_timer(1.0 / rate, self.tick)
 
         self.get_logger().info(
-            f'Flying {d} with the controller on /joy: X take off, B land, A KILL. '
+            f'Flying {d} with the controller on /joy: X take off, B land, Y land on the platform, A KILL. '
             f'Left stick climb / turn, right stick forward / sideways. '
             f'Fence: {self.max_distance:.1f} m from takeoff, {self.min_height:.1f} to {self.max_height:.1f} m up.')
 
@@ -178,6 +207,12 @@ class ChildTeleop(Node):
         self.heading = msg.z
         self.heading_time = time.monotonic()
 
+    def on_platform(self, msg):
+        point = (msg.pose.position.x, msg.pose.position.y)
+        if all(math.isfinite(v) for v in point):
+            self.platform = point
+            self.platform_time = time.monotonic()
+
     def on_joy(self, msg):
         previous = self.buttons
         self.axes = list(msg.axes)
@@ -196,6 +231,8 @@ class ChildTeleop(Node):
             self.kill()
         elif pressed(self.button_land):
             self.land('B pressed')
+        elif pressed(self.button_dock):
+            self.dock()
         elif pressed(self.button_takeoff):
             self.takeoff()
 
@@ -220,7 +257,9 @@ class ChildTeleop(Node):
 
         if self.state == 'mission':
             # Already flying (this node restarted, or something else launched it): take over here.
+            # Its resting height is unknown, so Y can't land it on the platform.
             self.setpoint = clamp_setpoint((north, east, up), self.limits)
+            self.docked_up = None
             self.get_logger().warn(f'{self.drone} is already flying: taking over where it is')
             self.set_phase('FLYING')
             return
@@ -228,6 +267,9 @@ class ChildTeleop(Node):
         if self.state not in ('disarmed', 'armed', 'killed'):
             self.get_logger().error(f'Not taking off: {self.drone} is {self.state}')
             return
+
+        # The rangefinder's reading at rest: the platform landing cuts the motors just above it.
+        self.docked_up = up
 
         # Hold over the takeoff spot until the sticks come alive.
         self.setpoint = (north, east, self.takeoff_height)
@@ -248,8 +290,45 @@ class ChildTeleop(Node):
                            lambda: self.state in ('landing', 'disarmed', 'killed'), period=0.5, timeout=10.0)
         self.set_phase('LANDING')
 
-    def kill(self):
-        self.get_logger().error('KILL: motors off')
+    def dock(self):
+        if self.phase == 'DOCKING':
+            self.get_logger().warn('Platform landing cancelled (Y): back to the sticks')
+            return self.fly_by_hand()
+
+        if self.phase != 'FLYING':
+            self.get_logger().warn(f'Platform landing ignored: {self.phase}, not flying by hand')
+            return
+
+        if self.docked_up is None:
+            self.get_logger().error('Platform landing needs the height at takeoff: only after a takeoff with X')
+            return
+
+        now = time.monotonic()
+
+        if self.platform_time is None or now - self.platform_time > self.dock_params.lost_time:
+            self.get_logger().error('Platform landing: no platform fix. Fly over the platform until '
+                                    f'child_vision sees it (/gcs/vision/{self.drone}/platform)')
+            return
+
+        if self.position_time is None or now - self.position_time > self.telemetry_timeout:
+            self.get_logger().error('Platform landing: position telemetry is stale')
+            return
+
+        # Stop where the drone is and take it from there.
+        self.docking = Docking(self.position, self.docked_up, self.dock_params)
+        self.setpoint = tuple(self.docking.setpoint)
+        n, e = self.platform
+        self.get_logger().info(f'Landing on the platform at N={n:.2f} E={e:.2f} '
+                               f'({math.dist(self.position[:2], self.platform):.2f} m away). Y or sticks: cancel')
+        self.set_phase('DOCKING')
+
+    def fly_by_hand(self):
+        """Back to the sticks, holding where the platform landing had got to."""
+        self.docking = None
+        self.set_phase('FLYING')
+
+    def kill(self, reason='KILL'):
+        self.get_logger().error(f'{reason}: motors off')
         self.send('COMMAND_KILL')   # at once, even if the firmware already reports killed
         self.check = Retry(lambda: self.send('COMMAND_KILL'), lambda: self.state == 'killed',
                            period=0.2, timeout=3.0)
@@ -307,7 +386,8 @@ class ChildTeleop(Node):
                 self.get_logger().warn(f'{self.drone} left mission state ({self.state}): hands off until X')
                 return self.set_phase('IDLE')
 
-            if self.joy_lost_land > 0.0 and (self.joy_time is None or now - self.joy_time > self.joy_lost_land):
+            if (self.phase in PILOTED and self.joy_lost_land > 0.0
+                    and (self.joy_time is None or now - self.joy_time > self.joy_lost_land)):
                 return self.land('controller lost')
 
         getattr(self, 'phase_' + self.phase.lower())(now, dt)
@@ -350,6 +430,28 @@ class ChildTeleop(Node):
 
         self.setpoint, self.setpoint_heading = move_setpoint(
             self.setpoint, self.setpoint_heading, self.position, self.sticks(now), dt, self.limits)
+
+    def phase_docking(self, now, dt):
+        if any(self.sticks(now)):
+            self.get_logger().warn('Platform landing cancelled (sticks): back to the sticks')
+            return self.fly_by_hand()
+
+        if self.position_time is None or now - self.position_time > self.telemetry_timeout:
+            self.get_logger().warn('Position telemetry stale: holding the setpoint', throttle_duration_sec=2.0)
+            return
+
+        age = now - self.platform_time if self.platform_time is not None else math.inf
+        action, status = self.docking.step(dt, self.position, self.platform, age)
+        self.setpoint = tuple(self.docking.setpoint)
+
+        if action == 'cut':
+            self.docking = None
+            self.kill(f'On the platform ({status})')
+        elif action == 'timeout':
+            self.docking = None
+            self.land(f'platform landing: {status}')
+        else:
+            self.get_logger().info(f'Platform landing: {status}', throttle_duration_sec=1.0)
 
     def phase_landing(self, now, dt):
         result = self.check.poll()

@@ -15,6 +15,7 @@ child_teleop:
     button_takeoff: 2          # X
     button_land: 1             # B
     button_kill: 0             # A
+    button_dock: 3             # Y: land on the platform
     deadzone: 0.1              # stick travel ignored around centre (0 to 1)
     joy_timeout: 0.5           # s without /joy: sticks count as centred
     joy_lost_land: 5.0         # s without /joy while flying: E-LAND (0.0 = never)
@@ -30,3 +31,14 @@ child_teleop:
     takeoff_height: 1.5        # held after takeoff until you move the sticks
     takeoff_time: 7.0          # s for the firmware's own arm and climb; sticks are dead until then
     telemetry_timeout: 1.0     # s: older position freezes the setpoint
+
+    # Landing on the platform (Y), from reciever/cube_mission.py. Heights are above the local
+    # Up read at takeoff. Any DockParams field in docking.py can be set here as dock_<field>.
+    platform_topic: /gcs/vision/drone_1/platform   # child_vision's platform fixes
+    dock_search_height: 0.4    # m: wait here for a platform fix when it has none
+    dock_descent_rate: 0.25    # m/s while centred, down to dock_slow_height
+    dock_slow_height: 0.3
+    dock_final_descent_rate: 0.1
+    dock_align_tolerance: 0.09 # m off centre at most to come down (less, lower down)
+    dock_cut_height: 0.05      # m above the takeoff height: motors cut here, centred
+    dock_timeout: 55.0         # s, then E-LAND

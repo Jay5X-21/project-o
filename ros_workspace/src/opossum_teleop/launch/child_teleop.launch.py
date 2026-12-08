@@ -3,7 +3,8 @@
     ros2 launch opossum_teleop child_teleop.launch.py
     ros2 launch opossum_teleop child_teleop.launch.py joy:=false   # a joy driver is already running
 
-X take off, B land, A KILL. Left stick climb / turn, right stick forward / sideways.
+X take off, B land, Y land on the platform (needs child_vision), A KILL.
+Left stick climb / turn, right stick forward / sideways.
 Settings: config/xbox.yaml.
 """
 
