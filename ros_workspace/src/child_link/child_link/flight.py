@@ -1,5 +1,5 @@
 """The child's flight logic, as the ESP32-C6 firmware ran it (child/firmware/main/main.c,
-removed: see git history).
+no longer used).
 
 No ROS and no MAVLink here. FlightLogic takes the GCS's commands and the time, and returns
 what to send to PX4 as actions, so it can be tested on its own (test/test_flight.py):

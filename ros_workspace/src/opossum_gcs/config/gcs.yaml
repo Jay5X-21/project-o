@@ -184,6 +184,31 @@ child_vision:
     ball_max_range: 8.0
     publish_debug_image: true
 
+# Child ball test (ros2 launch opossum_gcs child_ball_test.launch.py [fly:=true]).
+# Watch mode never commands the drone. Fly mode, once started with
+#   ros2 topic pub --once /gcs/child_ball_test/start std_msgs/msg/Empty
+# takes off where the child sits, sweeps search_box, hovers over the ball, sidesteps, E-LANDs.
+child_ball_test:
+  ros__parameters:
+    drone: drone_1
+    fly: false
+    rate: 10.0
+    search_height: 1.5                # m; the firmware climbs to 1.5 m on its own first
+    search_box: [0.5, 3.0, -1.0, 1.0] # forward min/max, right min/max of the takeoff spot, along its heading
+    lane_spacing: 1.0                 # under the camera footprint (~1.9 m across at 1.5 m)
+    lookahead: 0.5                    # m: setpoint at most this far ahead, ~0.5 m/s
+    waypoint_tolerance: 0.2
+    takeoff_time: 7.0                 # firmware climb before it follows setpoints
+    hover_height: 1.5                 # over the ball (its rangefinder reads the ball top there)
+    hover_time: 10.0
+    land_offset: 1.0                  # land this far from the ball, toward the takeoff spot
+    confirm_detections: 3             # detections within confirm_window before the ball counts
+    confirm_window: 2.0
+    ball_margin: 1.0                  # ignore balls more than this outside search_box
+    telemetry_timeout: 1.0            # E-LAND if position goes quiet this long
+    leg_timeout: 30.0
+    search_timeout: 180.0
+
 # RViz view of the child (ros2 launch opossum_rviz rviz.launch.py). Drawn in "map",
 # South-East-Up like reciever/drone_pose_visualizer.
 viz:
@@ -197,3 +222,32 @@ viz:
     parent_name: drone_2
     parent_size: 0.45                 # parent motor to motor, diagonal
     camera_half_fov_deg: 30.0         # camera footprint drawn under each drone: radius = height * tan(this)
+# Ground SLAM on the child's camera: position from ground features, with the
+# parent's platform tags as the only fixed reference (SLAM_README.md).
+# Any field of SlamParams in ground_slam.py can also be set here.
+child_slam:
+  ros__parameters:
+    drone: drone_1
+    image_topic: /drone_1/camera/image_raw/compressed
+    camera_info_topic: /drone_1/camera/camera_info
+    compressed: true
+    calibration_file: childcalib.json
+    camera_yaw_deg: 0.0
+    camera_offset: [0.0, 0.0, 0.0]
+    dictionary: DICT_4X4_50
+    use_tags: true
+    platform_marker_ids: [2, 6, 3, 5]
+    platform_marker_size: 0.02794
+    platform_marker_offset: 0.043488
+    platform_marker_rotations_deg: [90.0, 180.0, 270.0, 270.0]
+    platform_height: 0.15       # MEASURE: platform top above the ground, parent landed
+    platform_half_size: 0.08    # half the width of the platform top
+    parent_radius: 0.35         # the parent's body around the platform: no ground landmarks inside
+    publish_debug_image: true
+    forward_to_px4: false       # true: child_link sends the pose to PX4 for EKF2 (SLAM_README.md)
+    px4_rate_hz: 20.0
+    publish_mosaic: true        # /gcs/vision/drone_1/slam/mosaic: the ground stitched from keyframes
+    mosaic_resolution: 0.005    # metres per pixel
+    mosaic_max_px: 4000         # largest side (20 m at 5 mm/px)
+    mosaic_publish_max_px: 1500 # the published image is shrunk to fit; the saved file is not
+    mosaic_file: ''             # e.g. ~/slam_mosaic.png: saved every 10 s while it changes, and at shutdown

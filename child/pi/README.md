@@ -146,8 +146,12 @@ After changing the camera, redo these on the GCS:
   `/drone_1/camera/image_raw`), and replace that file.
 - **Mount.** Measure the new mount: `camera_yaw_deg` and `camera_offset` in `gcs.yaml`
   (`child_vision` and `child_slam`).
-- **Colour.** The Pi streams colour by default, unlike the ESP32 setup (greyscale). The child's
-  ball detection can now use colour.
+- **Ball model.** The YOLO ball models (`ros_workspace/tools/ball_yolo`) were trained for the
+  XIAO camera (fx 376 px). The Pi camera's is about 530, so the ball looks 1.4x bigger at the
+  same height: still inside the training range at search height, but not below about 1.1 m.
+  After recalibrating, regenerate the dataset (it reads `childcalib.json`) and retrain.
+- **Colour.** The Pi streams colour by default, unlike the ESP32 setup (greyscale). The YOLO and
+  shape detectors use the grey image anyway; `ball_detection: colour` is now possible too.
 
 ## Troubleshooting
 

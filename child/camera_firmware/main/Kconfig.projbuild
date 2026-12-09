@@ -102,14 +102,18 @@ menu "Camera stream"
                     of light-flicker cycles (see "Light flicker"), so room
                     lights don't cause rolling bands, or "Exposure time" in
                     daylight. Brightness comes from automatic gain, up to
-                    "Gain ceiling".
+                    "Gain ceiling". Gain can't go below 1x, so with a mains
+                    frequency (~33 ms) sunlight washes the image out: use
+                    Auto with "Light flicker" None outdoors.
 
             config CAM_EXPOSURE_AUTO
                 bool "Auto: automatic exposure and gain"
                 help
                     Cleaner and brighter in dim light, but exposure can grow
                     to a whole frame time (~40 ms), which blurs when the
-                    drone moves.
+                    drone moves. Use this outdoors, with "Light flicker" None:
+                    in sunlight the sensor picks sub-millisecond exposures,
+                    so motion blur is negligible.
         endchoice
 
         choice CAM_FLICKER
@@ -130,7 +134,11 @@ menu "Camera stream"
             config CAM_FLICKER_50HZ
                 bool "50 Hz mains (10 ms cycles)"
             config CAM_FLICKER_NONE
-                bool "None: daylight only, use \"Exposure time\""
+                bool "None: daylight / outdoors"
+                help
+                    Turns the sensor's flicker filter off, so Auto exposure
+                    can go as short as direct sun needs. Under mains lights
+                    this shows rolling dark bands.
         endchoice
 
         config CAM_FLICKER_CYCLES
@@ -153,7 +161,9 @@ menu "Camera stream"
             help
                 Fixed exposure for daylight, in sensor line periods (about
                 46 us on OV3660 and 60 us on OV2640 at VGA, 20 MHz XCLK), so
-                80 is about 4-5 ms. Under mains-powered lights this shows
+                80 is about 4-5 ms, far too long for direct sun, which
+                needs only a few lines. Outdoors, Auto exposure adapts by
+                itself. Under mains-powered lights this shows
                 rolling dark bands; pick a mains frequency above instead.
 
         choice CAM_GAIN_CEILING
