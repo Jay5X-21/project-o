@@ -14,6 +14,11 @@ lids), blur, sensor noise, vignetting and JPEG compression from the video stream
 --cutouts: real ball photos prepared by prepare_cutouts.py (mixed with the drawn ball).
 --ball plain: train for a one-colour ball instead of a soccer ball.
 
+Our purple ball (plain light grey in the grey camera), from photos taken in the park:
+    python3 prepare_cutouts.py park_photos/ cutouts/ --hsv 125,90,60 175,255,255 --backgrounds grass/
+    python3 make_dataset.py --out purple_data --ball plain --plain-grey-range 0.45 0.75 \
+        --cutouts cutouts/ --cutout-fraction 0.8 --backgrounds grass/ --no-lookalikes
+
 Output (YOLO format, single class 'ball'):
     <out>/images/{train,val}/*.jpg  <out>/labels/{train,val}/*.txt  <out>/data.yaml
 """
@@ -69,7 +74,7 @@ def soft_blob(h, w, cx, cy, ax, ay, angle, blur):
     return cv2.GaussianBlur(m, (0, 0), max(0.5, blur))
 
 
-def add_distractors(img, rng, r_ball):
+def add_distractors(img, rng, r_ball, lookalikes=True):
     """Park clutter. Plain round discs about ball size teach the model that the pattern
     matters, not just 'something round and bright'."""
     h, w = img.shape
@@ -86,7 +91,7 @@ def add_distractors(img, rng, r_ball):
             a, L = rng.uniform(0, math.pi), rng.uniform(10, 50)
             cv2.line(img, (int(x), int(y)), (int(x + L * math.cos(a)), int(y + L * math.sin(a))),
                      float(rng.uniform(0.1, 0.5)), int(rng.integers(1, 3)), cv2.LINE_AA)
-    if rng.random() < 0.2:                                         # round look-alike
+    if lookalikes and rng.random() < 0.2:                          # round look-alike
         r = r_ball * rng.uniform(0.6, 1.5)
         tone = rng.choice([rng.uniform(0.75, 0.95), rng.uniform(0.05, 0.25)])
         disc, a, _ = sprites.plain_ball(max(8, int(2 * r)), rng, grey=tone)
@@ -148,7 +153,10 @@ def make_image(rng, K, D, w, h, args, backgrounds, cutouts):
         if cutouts and rng.random() < args.cutout_fraction:
             ball, alpha, sun = sprites.cutout_ball(cutouts, size, rng)
         elif args.ball == 'plain':
-            ball, alpha, sun = sprites.plain_ball(size, rng, grey=args.plain_grey)
+            grey = args.plain_grey
+            if grey is None and args.plain_grey_range:
+                grey = rng.uniform(*args.plain_grey_range)
+            ball, alpha, sun = sprites.plain_ball(size, rng, grey=grey)
         else:
             ball, alpha, sun = sprites.soccer_ball(size, rng)
 
@@ -177,7 +185,7 @@ def make_image(rng, K, D, w, h, args, backgrounds, cutouts):
                       rng.uniform(20, 70), 0, rng.uniform(4, 15))
         img = img * (1 - d * rng.uniform(0.3, 0.6))
 
-    add_distractors(img, rng, r_center)
+    add_distractors(img, rng, r_center, lookalikes=not args.no_lookalikes)
     return camera_effects(img, rng), label
 
 
@@ -189,6 +197,10 @@ def main():
     ap.add_argument('--calibration', default=DEFAULT_CALIB)
     ap.add_argument('--ball', choices=['soccer', 'plain'], default='soccer')
     ap.add_argument('--plain-grey', type=float, default=None, help='0-1 grey of a plain ball (random if unset)')
+    ap.add_argument('--plain-grey-range', type=float, nargs=2, default=None, metavar=('LOW', 'HIGH'),
+                    help='random grey of the drawn plain ball, e.g. 0.45 0.75')
+    ap.add_argument('--no-lookalikes', action='store_true',
+                    help="no plain round decoys: use for a ball that is plain in grey (they'd be wrong 'not ball' examples)")
     ap.add_argument('--ball-diameter', type=float, default=0.22, help='metres (size 5 soccer ball: 0.22)')
     ap.add_argument('--min-height', type=float, default=0.8, help='camera height above ground, metres')
     ap.add_argument('--max-height', type=float, default=3.5)

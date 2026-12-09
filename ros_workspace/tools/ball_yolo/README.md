@@ -9,9 +9,36 @@ The vision node uses it with `ball_detection: yolo` (see `child_vision` in
 `CircleDetector`, so the ball's position, the size check against the drone's height, the
 debug image and the coordinator all work unchanged.
 
-## Starter model (already in the repo)
+## Two models (pick one in gcs.yaml, `ball_model`)
 
-`src/opossum_gcs/config/ball_yolo.onnx` was trained on **synthetic images only** (drawn soccer
+| Model | Ball | Trained on |
+|---|---|---|
+| `ball_yolo_purple.onnx` | our purple/pink soccer ball | cutouts of the ball from 10 photos in the park, pasted onto the grass from those photos (3,000 generated images) |
+| `ball_yolo_soccer.onnx` | classic black-and-white soccer ball | a drawn soccer ball on procedural grass |
+
+**The purple model is the main one** (`child_vision` in gcs.yaml: `ball_detection: yolo`,
+`ball_model: ball_yolo_purple.onnx`). To fly with a black-and-white soccer ball instead, change
+`ball_model` to `ball_yolo_soccer.onnx`. Either way set `ball_diameter` to the ball's real size.
+
+Purple model results: 5/5 found on held-out park photos (soccer model 0/5, fooled by dead
+leaves); on those photos made to look like the drone camera, 93-97% found when the ball is
+44-60 px across (2 m search height and below), 60-67% at 24-32 px; 1 false ball in 40
+empty-grass frames; and found (0.85) in a very dark real frame from the child camera.
+In grey our purple ball is a plain, slightly-brighter-than-grass sphere: the soccer model
+doesn't recognise it (0 of 15 park photos), and it mistakes dead leaves for its pattern.
+
+Rebuild the purple model with new photos (ball on grass, any angle):
+
+```bash
+python3 prepare_cutouts.py park_photos/ cutouts/ --hsv 125,90,60 175,255,255 --backgrounds grass/
+python3 make_dataset.py --out purple_data --ball plain --plain-grey-range 0.45 0.75 \
+    --cutouts cutouts/ --cutout-fraction 0.8 --backgrounds grass/ --no-lookalikes
+python3 train.py purple_data/data.yaml --out ball_yolo_purple.onnx
+```
+
+## Soccer-ball model details
+
+`src/opossum_gcs/config/ball_yolo_soccer.onnx` was trained on **synthetic images only** (drawn soccer
 ball on procedural grass, 2,400 images, 416 px input, 7 epochs on a CPU). On fresh synthetic
 test images it scores:
 
@@ -61,14 +88,14 @@ python3 prepare_cutouts.py ball_photos/ cutouts/        # then look at cutouts/_
 python3 make_dataset.py --out ball_data --backgrounds grass_photos/ --cutouts cutouts/
 
 # 3. train (Mac with Apple silicon: uses the GPU automatically; ~30-60 min)
-python3 train.py ball_data/data.yaml                    # -> ball_yolo.onnx
+python3 train.py ball_data/data.yaml --out ball_yolo_soccer.onnx
 
 # 4. check it
 python3 check_model.py ball_yolo.onnx ball_data/images/val
 python3 check_model.py ball_yolo.onnx real_frames/       # frames saved from the child camera
 
 # 5. use it
-cp ball_yolo.onnx ../../src/opossum_gcs/config/
+cp ball_yolo_soccer.onnx ../../src/opossum_gcs/config/
 #    gcs.yaml, child_vision:  ball_detection: yolo
 #    rebuild (colcon build) so the model is installed with the package
 ```
@@ -81,8 +108,8 @@ YOLOv8/11 models.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `ball_detection` | `shape` | `yolo` to use the model |
-| `ball_model` | `ball_yolo.onnx` | model file, relative to the config folder |
+| `ball_detection` | `yolo` | `shape` for the old round-blob detector |
+| `ball_model` | `ball_yolo_purple.onnx` | model file, relative to the config folder |
 | `ball_confidence` | `0.4` | raise if it sees balls that aren't there, lower if it misses the ball |
 | `ball_size_tolerance` | `1.5` | detections more than 1.5x too big or small for the height are ignored |
 | `ball_diameter` | `0.22` | metres |

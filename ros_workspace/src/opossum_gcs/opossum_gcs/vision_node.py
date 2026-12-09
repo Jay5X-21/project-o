@@ -93,7 +93,7 @@ class VisionNode(Node):
         circularity = p('ball_circularity', 0.85).value           # 4 pi area / perimeter^2: disc 1, square 0.785
         self.size_tolerance = p('ball_size_tolerance', 1.5).value # circle radius within this factor of the ball's
         # yolo: ONNX model from tools/ball_yolo/train.py (relative paths: this package's config folder)
-        ball_model = p('ball_model', 'ball_yolo.onnx').value
+        ball_model = p('ball_model', 'ball_yolo_purple.onnx').value
         ball_confidence = p('ball_confidence', 0.4).value         # 0-1; raise if it sees balls that aren't there
         ball_model_size = p('ball_model_size', 0).value           # export size; 0 = read it from the model
         # both
