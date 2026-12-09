@@ -176,7 +176,9 @@ child_vision:
     #   ball_yolo_purple.onnx   our purple/pink soccer ball (main; trained on park photos)
     #   ball_yolo_soccer.onnx   a classic black-and-white soccer ball
     # ball_detection: shape = the old round-blob detector (CircleDetector settings below).
-    ball_detection: yolo
+    # ball_detection: 'off' = no ball detection (quoted: a bare off is read as false).
+    # TEMPORARY: off while we work on the lag. Put back yolo to find the ball again.
+    ball_detection: 'off'
     ball_model: ball_yolo_purple.onnx # yolo: model file, relative to this config folder
     ball_confidence: 0.4              # yolo: 0-1; raise it if it sees balls that aren't there
     ball_circularity: 0.85            # 4 pi area / perimeter^2: disc 1.0, square 0.785; lower if the ball is missed
