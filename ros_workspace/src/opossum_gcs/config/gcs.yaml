@@ -135,10 +135,11 @@ parent_vision:
 child_vision:
   ros__parameters:
     drone: drone_1
-    # Child camera, decoded by camera_bridge on the GCS
-    image_topic: /drone_1/camera/image_raw
+    # Child camera: the JPEGs as the Pi sent them (16 KB a frame), decoded here. The decoded
+    # image_raw (900 KB a frame in colour) gets through ROS at only ~11 fps and lags.
+    image_topic: /drone_1/camera/image_raw/compressed
     camera_info_topic: /drone_1/camera/camera_info
-    compressed: false
+    compressed: true
     calibration_file: childcalib.json        # or the calibration.json from tools/calibration (must match stream resolution)
     # 180 = image top toward the tail. Check: drone level, slide the platform toward the
     # nose; the vision log's "fwd" must increase. If it decreases, the platform fix moves the

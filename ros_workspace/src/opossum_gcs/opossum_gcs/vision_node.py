@@ -40,13 +40,18 @@ import cv2
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from cv_bridge import CvBridge
 from geometry_msgs.msg import PoseStamped, Vector3
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 
 from opossum_gcs import aruco, ball
 from opossum_gcs.geometry import CameraToLocal, camera_mount, rpy_from_enu, yaw_to_quaternion
+
+
+# Images: only the newest one. When a frame takes longer to process than the camera's frame
+# interval, a deeper queue would make every result (and the debug image) lag further behind.
+LATEST = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST, depth=1)
 
 
 class VisionNode(Node):
@@ -151,7 +156,7 @@ class VisionNode(Node):
             raise ValueError(f"pose_source must be 'drone' or 'mavros', got {pose_source!r}")
 
         image_type = CompressedImage if compressed else Image
-        self.create_subscription(image_type, image_topic, self.on_image, qos_profile_sensor_data)
+        self.create_subscription(image_type, image_topic, self.on_image, LATEST)
 
         self.platform_pub = self.create_publisher(PoseStamped, f'/gcs/vision/{self.drone}/platform', 10)
         self.target_pub = self.create_publisher(PoseStamped, f'/gcs/vision/{self.drone}/target', 10)
@@ -241,7 +246,7 @@ class VisionNode(Node):
             found = self.find_ball(img, gray, to_local)
 
         if self.debug:
-            self.publish_debug(img, detections, axes, found)
+            self.publish_debug(img, detections, axes, found, msg.header.stamp)
 
     def find_ball(self, img, gray, to_local):
         """Publish the ball if it is in view. Returns (candidates, pick) for the debug image:
@@ -317,7 +322,7 @@ class VisionNode(Node):
         M[1, 2] += (size[1] - height) / 2.0
         return M, size
 
-    def publish_debug(self, frame, detections, axes, found=None):
+    def publish_debug(self, frame, detections, axes, found=None, stamp=None):
         # Turn the image first and draw after, so the id labels stay upright.
         M, size = self.debug_rotation(frame.shape[1], frame.shape[0])
         img = cv2.warpAffine(frame, M, size)
@@ -365,7 +370,10 @@ class VisionNode(Node):
                 cv2.putText(img, f'ball N{center[0]:.2f} E{center[1]:.2f}',
                             (int(round(u - blob.radius)), int(round(v - blob.radius - 6))),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
-        self.debug_pub.publish(self.bridge.cv2_to_imgmsg(img, encoding='bgr8'))
+        out = self.bridge.cv2_to_imgmsg(img, encoding='bgr8')
+        if stamp is not None:
+            out.header.stamp = stamp            # the frame's capture time: ros2 topic delay works on it
+        self.debug_pub.publish(out)
 
 
 def main():

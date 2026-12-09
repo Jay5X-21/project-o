@@ -130,7 +130,16 @@ class YoloDetector:
         self.session = self.net = None
         try:
             import onnxruntime
-            self.session = onnxruntime.InferenceSession(model_path, providers=['CPUExecutionProvider'])
+            # Two threads that sleep between frames. By default onnxruntime takes every core
+            # and keeps its threads spinning after each run, which starves the other GCS nodes
+            # (child_link, SLAM, RViz) of CPU.
+            options = onnxruntime.SessionOptions()
+            options.intra_op_num_threads = 2
+            options.inter_op_num_threads = 1
+            options.add_session_config_entry('session.intra_op.allow_spinning', '0')
+            options.add_session_config_entry('session.inter_op.allow_spinning', '0')
+            self.session = onnxruntime.InferenceSession(model_path, sess_options=options,
+                                                        providers=['CPUExecutionProvider'])
             self.input_name = self.session.get_inputs()[0].name
             size = self.session.get_inputs()[0].shape[2]
             self.size = int(input_size or (size if isinstance(size, int) else 640))
