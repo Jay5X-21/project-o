@@ -18,10 +18,11 @@ execute setpoints and stream telemetry and images.
 .
 ├── README.md
 ├── CALIB_README.md
-├── ESP32_SETUP.md
-├── child/firmware/              # ESP32 micro-ROS firmware (reference implementation of the drone API)
+├── child/pi/                    # the child's Raspberry Pi: camera stream + PX4 MAVLink relay (child/pi/README.md)
 └── ros_workspace/               # one colcon workspace
     ├── src/
+    │   ├── child_link/          # the child's drone API on the GCS: its topics <-> MAVLink to its PX4
+    │   ├── camera_bridge/       # the child's camera UDP stream -> /drone_<ID>/camera/...
     │   ├── opossum_gcs/         # GCS package
     │   │   ├── config/gcs.yaml          # every tunable parameter
     │   │   ├── launch/gcs.launch.py     # mission + parent_vision + child_vision
@@ -127,9 +128,10 @@ absolute today).
 ## What each companion computer must provide
 
 The GCS talks to each drone through the topics below. `<d>` is `drone_1` for the parent
-and `drone_2` for the child. The command, control and telemetry topics are exactly those
-implemented by the ESP32 firmware (documented further down). A companion computer only
-has to bridge them to PX4 and add the camera topics.
+and `drone_2` for the child. The command, control and telemetry topics are those of
+`child_link` (documented further down). For the child, `child_link` runs on the GCS and talks
+MAVLink to PX4 through the child's Raspberry Pi, which also streams its camera
+([child/pi/README.md](child/pi/README.md)).
 
 | Direction | Topic | Type |
 |---|---|---|
@@ -148,83 +150,19 @@ The GCS publishes to these GCS-side topics:
 | `/gcs/vision/<d>/debug` | `Image` | annotated camera frame |
 | `/gcs/mission/state` | `String` | mission state |
 
-# Child Firmware flashing:
+# Child drone: Raspberry Pi Zero 2 W + Pi Camera v2
 
-Building:
-- Install docker desktop
-- Install Espressif Installation Manager (newest ver): https://docs.espressif.com/projects/idf-im-ui/en/latest/
-- Then:
+The child's Pi streams its camera and relays MAVLink between its PX4 and the GCS; setup,
+wiring and PX4 parameters are in [child/pi/README.md](child/pi/README.md). It replaced two
+ESP32 boards (a C6 running micro-ROS and an S3 camera); their firmware is in the git history.
 
-```bash
-cd .../child/firmware
-```
-
-- Build the code
+On the GCS, start the child's link (it replaces the micro-ROS agent) and the camera bridge:
 
 ```bash
-docker compose -f child/firmware/docker-compose.yml build
-docker compose -f child/firmware/docker-compose.yml run --rm child idf.py build
+python3 -m pip install --user pymavlink    # once
+ros2 run child_link child_link             # /gcs/drone_1/... and /drone_1/... <-> MAVLink, UDP 14550
+ros2 launch opossum_gcs vision.launch.py   # camera_bridge (UDP 5600) + child_vision
 ```
-
-- Flashing (for mac) - in another terminal:
-
-```bash
-python3 -m esptool --chip esp32c6 --port /dev/cu.usbmodem101 --baud 460800 write-flash 0x0 bootloader/bootloader.bin 0x8000 partition_table/partition-table.bin 0x10000 opossum_child.bin
-```
-(replace /dev/cu... with your usb serial port)
-
-# Connecting to and commanding and the child drone
-
-- Install Micro-Ros on your "ground station" and make sure it's on a wifi network the child can connect to (a hotspot works great for this)
-
-## Quick micro-ROS Menuconfig Guide
-
-Run the ESP-IDF configuration menu inside the project Docker container:
-
-```bash
-docker compose -f child/firmware/docker-compose.yml run --rm child idf.py menuconfig
-```
-
-Configure these sections:
-
-1. **micro-ROS Settings → micro-ROS middleware**
-   - Select **micro-ROS over eProsima Micro XRCE-DDS**.
-
-2. **micro-ROS Settings → micro-ROS network interface select**
-   - Select **WLAN interface**.
-
-3. **micro-ROS Settings → WiFi Configuration**
-   - Set **WiFi SSID** to the hotspot or network name.
-   - Set **WiFi Password** to the network password.
-   - Leave **Maximum retry** at the default unless a different reconnection behavior is needed.
-
-4. **micro-ROS Settings → micro-ROS Agent IP**
-   - Enter the IP address of the computer running the micro-ROS agent.
-   - The ESP32 and agent computer must be reachable on the same network.
-
-5. **micro-ROS Settings → micro-ROS Agent Port**
-   - Use `8888` unless the agent is started with another UDP port.
-
-Press `S` to save and `Q` to exit menuconfig. The Docker workflow stores the generated settings in `child/firmware/sdkconfig`.
-
-Rebuild and flash after saving:
-
-```bash
-docker compose -f child/firmware/docker-compose.yml run --rm child idf.py build
-docker compose -f child/firmware/docker-compose.yml run --rm child idf.py -p /dev/cu.usbmodem101 flash
-```
-Start the UDP micro-ROS agent on the computer with:
-
-```bash
-ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888
-```
-
-To start camera;
-```bash
-ros2 topic pub --once /gcs/drone_1/config std_msgs/msg/String "{data: 'CONFIG_SOURCE_RC'}"
-```
-
-## Drone API (ESP32 firmware reference)
 
 ## Manhattan distance controller (`reciever/manhattan_controller`)
 
@@ -252,14 +190,19 @@ ros2 topic echo /gcs/drone_1/manhattan_status               # moving_x / moving_
 | `yaw` | `0.0` | Heading held during moves (rad, 0 = north) |
 | `position_timeout` | `0.5` | Stop sending if no position for this long (s) |
 | `require_mission_state` | `true` | Only send setpoints in `mission` state |
-| `mission_start_delay` | `7.0` | Wait this long after entering `mission` (firmware arms + climbs to 1.5 m first) (s) |
+| `mission_start_delay` | `7.0` | Wait this long after entering `mission` (`child_link` arms PX4 and climbs to 1.5 m first) (s) |
 | `goal_x/y/z` | unset | Optional goal at launch |
 
 Logic tests (no ROS needed): `cd ros_workspace/gcs/src/reciever && python3 -m pytest test/`
 
-The child firmware uses `DRONE_ID` to generate every topic name. The current firmware is configured as drone 1, so the topic names below use `/drone_1` and `/gcs/drone_1`. Change `DRONE_ID` in `child/firmware/main/main.c` and rebuild for another drone ID.
+## Drone API (`child_link`)
 
-Subscribers use the best-effort QoS profile. Publishers are initialized with the default micro-ROS/rcl publisher QoS unless otherwise noted.
+`child_link` (`ros_workspace/src/child_link`) is the child's drone API. It keeps the topics,
+QoS and flight logic of the ESP32-C6 firmware it replaced, and sends them to PX4 as MAVLink
+through the child's Pi. Its `drone_id` parameter (default 1) names every topic, so the topics
+below use `/drone_1` and `/gcs/drone_1`.
+
+Subscribers are best effort. Publishers are reliable, except `/position`, which is best effort.
 
 ### GCS-to-Drone Subscribers
 
@@ -315,7 +258,7 @@ The message is a target position and attitude expressed as:
 - `pose.orientation`: quaternion used to extract a Z-axis yaw angle
 - `yaw`: 0 radians faces north; positive yaw is clockwise in the NED convention
 
-The firmware stores the latest setpoint and converts altitude to PX4 NED as `z_ned = -position.z`. While GCS control is active and the drone is `armed`, the position is forwarded immediately to PX4. During a mission, the latest setpoint and yaw are streamed to PX4 at 20 Hz. Setpoint data is not reused across missions; mission start clears it.
+`child_link` stores the latest setpoint and converts altitude to PX4 NED as `z_ned = -position.z`. While GCS control is active and the drone is `armed`, the position is forwarded immediately to PX4. During a mission, the latest setpoint and yaw are streamed to PX4 at 20 Hz. Setpoint data is not reused across missions; mission start clears it.
 
 Example:
 
@@ -329,11 +272,10 @@ ros2 topic pub -r 10 /gcs/drone_1/control geometry_msgs/msg/PoseStamped \
 | Topic | Message type | Publish behavior | Payload |
 |---|---|---|---|
 | `/drone_1/state` | `std_msgs/msg/String` | Immediately on state change, and periodically every 2 seconds while the state remains unchanged | Current state name |
-| `/drone_1/role` | `std_msgs/msg/String` | Once when the micro-ROS node starts | Role string; currently always `idle` |
 | `/drone_1/battery` | `std_msgs/msg/Int8` | Every 5 seconds | Battery remaining from 0–100, or `-1` while unknown |
-| `/drone_1/attitude` | `geometry_msgs/msg/Vector3` | Every 100 ms when PX4 attitude is valid | Euler attitude angles in radians: roll, pitch, yaw |
-| `/drone_1/position` | `geometry_msgs/msg/Vector3` | Every 100 ms when PX4 local position is valid | Local position in metres with positive-up Z |
-| `/drone_1/velocity` | `geometry_msgs/msg/Vector3` | Every 100 ms when PX4 local position is valid | Local velocity in metres per second |
+| `/drone_1/attitude` | `geometry_msgs/msg/Vector3` | Each PX4 `ATTITUDE` (requested at 10 Hz, `attitude_rate_hz`) | Euler attitude angles in radians: roll, pitch, yaw |
+| `/drone_1/position` | `geometry_msgs/msg/Vector3` | Each PX4 `LOCAL_POSITION_NED` (requested at 50 Hz, `position_rate_hz`) | Local position in metres with positive-up Z |
+| `/drone_1/velocity` | `geometry_msgs/msg/Vector3` | With each position | Local velocity in metres per second |
 
 #### `/drone_1/state`
 

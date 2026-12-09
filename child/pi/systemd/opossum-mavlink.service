@@ -1,0 +1,16 @@
+[Unit]
+Description=Opossum child: PX4 serial <-> GCS MAVLink relay (UDP 14550), link-loss failsafe
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/opossum-child.env
+ExecStartPre=-/usr/sbin/iw dev wlan0 set power_save off
+ExecStart=/usr/bin/python3 -u @DIR@/opossum_mavlink.py --gcs ${GCS_IP} --serial ${SERIAL} --baud ${BAUD} $MAVLINK_ARGS
+Restart=always
+RestartSec=1
+# Ahead of the camera: PX4 only accepts TIMESYNC replies within 10 ms.
+Nice=-10
+
+[Install]
+WantedBy=multi-user.target

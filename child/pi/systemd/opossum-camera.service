@@ -1,0 +1,15 @@
+[Unit]
+Description=Opossum child: Pi Camera v2 to the GCS (UDP 5600)
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/opossum-child.env
+# Wi-Fi power save adds up to ~100 ms of latency: off.
+ExecStartPre=-/usr/sbin/iw dev wlan0 set power_save off
+ExecStart=/usr/bin/python3 -u @DIR@/opossum_camera.py --gcs ${GCS_IP} --id ${DRONE_ID} $CAMERA_ARGS
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -27,3 +27,4 @@ micro_ros_espidf_component/
 /child/firmware/components
 
 *.ulg
+.pytest_cache/

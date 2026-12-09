@@ -1,5 +1,5 @@
 """
-ROS 2 bridge for the camera board's UDP stream (child/camera_firmware).
+ROS 2 bridge for the child camera's UDP stream (child/pi/opossum_camera.py).
 
 For every drone streaming to this port, publishes:
     /drone_<ID>/camera/image_raw             sensor_msgs/Image (decoded; only while subscribed)

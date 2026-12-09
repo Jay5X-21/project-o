@@ -1,7 +1,7 @@
 """
-Receiver for the camera board's UDP JPEG stream. Needs no ROS.
+Receiver for the child camera's UDP JPEG stream. Needs no ROS.
 
-Wire format: child/camera_firmware/main/stream_proto.h. Each datagram is a
+Sender: child/pi/opossum_camera.py on the child's Pi. Each datagram is a
 44-byte header plus up to 1400 bytes of one JPEG frame. Frames are rebuilt
 from chunks. A frame that is still incomplete when a newer one completes is
 dropped, so the output never goes backwards in time and never waits on a
@@ -30,7 +30,7 @@ VERSION = 1
 FLAG_GRAYSCALE = 0x01
 DEFAULT_PORT = 5600
 
-assert HEADER.size == 44, 'must match stream_hdr_t in stream_proto.h'
+assert HEADER.size == 44, 'must match HEADER in child/pi/opossum_camera.py'
 
 
 @dataclass
@@ -40,7 +40,7 @@ class Frame:
     jpeg: bytes
     width: int
     height: int
-    quality: int       # JPEG quality the drone used (lower = better)
+    quality: int       # JPEG quality the drone used (Pi: 1-100, higher = better)
     rssi: int          # drone's Wi-Fi RSSI in dBm, 0 = unknown
     grayscale: bool
     stamp: float       # capture time, this machine's clock (time.time() seconds)

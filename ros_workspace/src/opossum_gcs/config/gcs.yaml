@@ -13,7 +13,7 @@ mission:
     rate_hz: 10.0
     auto_start: false           # otherwise: ros2 topic pub --once /gcs/mission/start std_msgs/msg/Empty
     waypoint_tolerance: 0.05    # distance at which a Manhattan leg counts as reached
-    takeoff_time: 7.0           # drone firmware climbs for ~6.5 s before taking GCS setpoints
+    takeoff_time: 7.0           # child_link arms and climbs for ~6.5 s before taking GCS setpoints
     command_timeout: 10.0
     leg_timeout: 120.0
     latch_time: 1.0             # servo travel time
@@ -51,7 +51,7 @@ mission:
 coordinator:
   ros__parameters:
     # Drones
-    child_id: 1                       # DRONE_ID in the child firmware
+    child_id: 1                       # child_link's drone_id
     parent_name: drone_2              # the parent's name on the vision topics
     parent_mavros: /mavros            # /<namespace>/mavros if MAVROS runs in a namespace
 
@@ -81,7 +81,7 @@ coordinator:
     rate: 10.0                        # Hz, setpoint stream to both drones
     lookahead: 1.0                    # max setpoint distance ahead of a drone: about 1 m/s
     waypoint_tolerance: 0.3
-    child_takeoff_time: 7.0           # firmware arms and climbs on its own for ~6.5 s
+    child_takeoff_time: 7.0           # child_link arms and climbs on its own for ~6.5 s
     leg_timeout: 60.0
     search_timeout: 300.0
     land_timeout: 30.0
@@ -160,17 +160,15 @@ child_vision:
     target_marker_id: 10
     target_marker_size: 0.05          # must fit in frame at 5 in: keep under ~0.08 for the Pi cam v2
 
-    pose_source: drone                # /drone_1/position and /attitude from the firmware
+    pose_source: drone                # /drone_1/position and /attitude from child_link
     # Up of the ground in the child's local frame. The child's height is from its downward
     # rangefinder (height above whatever is below), so over the field the ground is at 0.
     # If it ever comes from the EKF origin on the platform instead, use -0.2. Wrong by h =
     # ball position off by h / height of its distance from straight below the drone.
     ground_height: 0.0
 
-    # Ball by shape: the camera is greyscale for now, so look for a round blob of the size the
-    # ball should appear at the child's height (the ball is one solid colour). Assumes nothing
-    # else in view is that round. Once the camera streams colour: ball_detection: colour, plus
-    # the colour settings from parent_vision.
+    # The Pi camera streams colour (unless started with --grayscale). yolo and shape run on its
+    # grey version; ball_detection: colour would use the colour settings from parent_vision.
     # ball_detection: yolo = a model trained on the ball seen from above (tools/ball_yolo),
     # needs onnxruntime on the GCS (pip install onnxruntime). Uses ball_size_tolerance too.
     # Pick the model for the ball you fly with (and set ball_diameter to match):

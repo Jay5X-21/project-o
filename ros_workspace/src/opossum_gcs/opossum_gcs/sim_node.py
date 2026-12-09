@@ -4,7 +4,7 @@ without hardware.
 
     ros2 launch opossum_rviz sim.launch.py      # sim + coordinator + viz + RViz
 
-Child  (drone_<child_id>): mimics the ESP32 firmware (child/firmware/main/main.c)
+Child  (drone_<child_id>): mimics child_link (ros_workspace/src/child_link) and its drone
        in:  /gcs/<child>/command, /gcs/<child>/control
        out: /<child>/state, /<child>/position, /<child>/attitude, /<child>/battery
 Parent: mimics MAVROS on the Jetson
@@ -126,7 +126,7 @@ class SimNode(Node):
         c = self.child_name
         sensor = qos_profile_sensor_data
 
-        # Child: ESP32 firmware interface
+        # Child: child_link's interface
         self.child_state_pub = self.create_publisher(String, f'/{c}/state', 10)
         self.child_position_pub = self.create_publisher(Vector3, f'/{c}/position', sensor)
         self.child_attitude_pub = self.create_publisher(Vector3, f'/{c}/attitude', sensor)

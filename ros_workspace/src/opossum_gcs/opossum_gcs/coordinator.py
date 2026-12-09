@@ -25,7 +25,7 @@ onto the child.
 
 Interfaces
 ----------
-Child:  ESP32 firmware (child/firmware/main/main.c): /gcs/drone_<id>/command and /control,
+Child:  child_link (ros_workspace/src/child_link): /gcs/drone_<id>/command and /control,
         /drone_<id>/state, /position (N, E, Up) and /attitude.
 Parent: PX4 through MAVROS on its Jetson: /mavros/state, /mavros/local_position/pose,
         /mavros/setpoint_position/local, /mavros/set_mode and /mavros/cmd/arming.
@@ -167,7 +167,7 @@ class Coordinator(Node):
         # create_publisher sends messages and create_subscription receives them through callbacks.
         child = f'drone_{self.child_id}'
 
-        # Existing ESP32 firmware topics.
+        # The child's drone API (child_link).
         self.command_pub = self.create_publisher(String, f'/gcs/{child}/command', 10)
         self.control_pub = self.create_publisher(PoseStamped, f'/gcs/{child}/control', 10)
         self.create_subscription(String, f'/{child}/state', self.on_child_state, 10, callback_group=self.group)

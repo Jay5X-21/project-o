@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>child_link</name>
+  <version>0.1.0</version>
+  <description>The child drone's link on the GCS: its ROS 2 topics, MAVLink to its PX4 over Wi-Fi (through child/pi/opossum_mavlink.py on its Raspberry Pi). Replaces the ESP32-C6 firmware and the micro-ROS agent.</description>
+  <maintainer email="elind1@berkeley.edu">Eric Lind</maintainer>
+  <license>UNLICENSED</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <!-- pymavlink is not packaged for rosdep: python3 -m pip install pymavlink -->
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
