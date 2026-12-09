@@ -127,10 +127,44 @@ All of them are in `config/parent_slam.yaml`:
 | out: `/parent_slam/saved` | `String` | path of each mosaic saved at a disarm |
 | out: `/parent_slam/mosaic/compressed` | `CompressedImage` | the mosaic so far, JPEG, every 2 s while watched |
 
+## Cube flight (`cube_flight`)
+
+`cube_flight` takes off, traces the edges of a cube, and lands, all through MAVROS. It is the
+parent's version of the old `reciever/cube_mission.py`, which is in the git history from
+before 2026‑12‑04 and flew the child through `child_link`. With `parent_slam` running, each
+cube flight gives you its own mosaic.
+
+```bash
+ros2 run parent_slam cube_flight --dry-run      # prints the plan from where the drone sits
+ros2 run parent_slam cube_flight                # asks for Enter, then flies
+```
+
+- **The cube** stands on the takeoff spot. Its first bottom corner is straight above the drone
+  at 1.5 m (`--bottom`), and it extends 1 m (`--size`) forward and to the right of where the
+  nose points (`--side left` for the left). The drone keeps that heading throughout.
+- **The route.** By default it flies all 12 edges in 16 legs. Every corner joins three edges,
+  so four of them have to be flown twice. `--route loop` is the old script's single loop
+  through the 8 corners, which covers 8 of the 12 edges.
+- **Flying.** Each edge is a straight line at 0.35 m/s (`--speed`). It waits 1 s at each
+  corner (`--pause`). At the end it switches to AUTO.LAND over the takeoff spot.
+- **Taking over:** switch modes in QGC or on the RC, for example to Position. The script sees
+  the drone leave OFFBOARD and stops at once; it never fights you.
+- **Ctrl‑C:** AUTO.LAND where it is.
+- **It also lands where it is** if the position goes stale for 0.5 s, if the drone gets 1 m
+  outside the cube (`--fence`), or if a corner isn't reached within 15 s of plan.
+- **It refuses to start** if the drone is already armed or MAVROS isn't connected.
+- **If PX4 won't go into OFFBOARD or arm**, QGC shows the reason. The usual ones are no
+  position estimate (GPS) or no RC (`COM_RCL_EXCEPT`).
+- **Not tested on the drone yet.** It was tested against a simulated PX4 (all 12 edges, both
+  routes, takeover, Ctrl‑C, refused OFFBOARD). Start with `--dry-run`, then try a smaller cube
+  in a clear area: `--size 0.5 --bottom 1.0`.
+
 ## Tests
 
 ```bash
 cd ros_workspace/src/parent_slam && python3 -m pytest test
 ```
-No ROS needed. The tests check the MAVROS-to-camera pose, image decoding, file naming and
-saving, and that the `.json` puts a point on the ground where it really is.
+No ROS needed. The tests check:
+- the MAVROS-to-camera pose and image decoding;
+- file naming and saving, and that the `.json` puts a point on the ground where it really is;
+- the cube routes.

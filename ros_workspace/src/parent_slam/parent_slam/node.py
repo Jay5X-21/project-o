@@ -17,6 +17,11 @@ battery loses at most that much. Stopping the node (Ctrl-C) mid-flight saves too
 While disarmed it does nothing (require_armed: false maps all the time instead, for
 carrying it around by hand; then each disarm still starts a new file).
 
+Each flight also writes a debug log to <log_dir>/flight_<takeoff time>/ (flight_log.py):
+every frame the SLAM processed (lossless), the MAVROS pose and prior it was given, its
+result and timing, all MAVROS poses and state changes, events and the final map. Replay it
+on a laptop, no ROS: ros2 run parent_slam replay <that folder> (replay.py).
+
 Subscribes (MAVROS in mavros_namespace, '' when it runs at the root as on our Jetson)
     <image_topic>                      sensor_msgs/Image (or CompressedImage if `compressed`)
     <camera_info_topic>                sensor_msgs/CameraInfo
@@ -36,8 +41,11 @@ Publishes (under topic_prefix, default /parent_slam; frame `frame_id`: x North, 
 import math
 import os
 import signal
+import socket
+import subprocess
+import sys
 import time
-from dataclasses import fields
+from dataclasses import asdict, fields
 
 import cv2
 import numpy as np
@@ -55,6 +63,7 @@ from opossum_gcs.ground_slam import GroundSlam, SlamParams
 from opossum_gcs.mosaic import GroundMosaic
 from parent_slam.core import (MosaicWriter, body_from_camera, camera_prior, flight_name, heading,
                               intrinsics, to_gray)
+from parent_slam.flight_log import FlightLog, as_list
 
 try:
     from geographic_msgs.msg import GeoPointStamped
@@ -70,7 +79,13 @@ class ParentSlam(Node):
     def __init__(self):
         super().__init__('parent_slam')
 
-        p = lambda name, default: self.declare_parameter(name, default).value
+        self.param_values = {}
+
+        def p(name, default):
+            value = self.declare_parameter(name, default).value
+            self.param_values[name] = value
+            return value
+
         mavros = p('mavros_namespace', '').rstrip('/')
         image_topic = p('image_topic', '/camera/camera/infra1/image_rect_raw')
         info_topic = p('camera_info_topic', '/camera/camera/infra1/camera_info')
@@ -90,6 +105,11 @@ class ParentSlam(Node):
         self.debug = p('publish_debug_image', False)
         prefix = p('topic_prefix', '/parent_slam').rstrip('/')
         self.frame_id = p('frame_id', 'parent/local')
+        self.log_dir = os.path.expanduser(p('log_dir', '~/opossum_logs'))
+        self.log_images = p('log_images', True)
+        self.log_max_mb = p('log_max_mb', 3000.0)
+        self.topics = {'image': image_topic, 'camera_info': info_topic, 'compressed': compressed,
+                       'pose': f'{mavros}/local_position/pose', 'state': f'{mavros}/state'}
 
         defaults = SlamParams()
         self.params = SlamParams(**{f.name: p(f.name, getattr(defaults, f.name)) for f in fields(SlamParams)})
@@ -114,6 +134,10 @@ class ParentSlam(Node):
 
         self.writer = MosaicWriter(log=self._log)
         self.K = self.D = None
+        self.image_size = None
+        self.flight_log = None          # this flight's debug log (flight_log.py)
+        self.mavros_state = None        # (connected, armed, mode) last seen
+        self.git = git_commit()
         self.pose = None                # (position ENU, orientation xyzw)
         self.pose_time = -1e9
         self.armed = None
@@ -138,28 +162,46 @@ class ParentSlam(Node):
 
     def _log(self, level, text):
         getattr(self.get_logger(), level)(text)
+        self.event('log', level=level, text=text)
+
+    def event(self, kind, **fields):
+        log = self.flight_log
+        if log is not None:
+            log.event(kind, **fields)
 
     # ---------------------------------------------------------------- inputs
 
     def on_info(self, msg):
         if self.K is None:
             self.K, self.D = intrinsics(msg.k, msg.d)
+            self.image_size = [msg.width, msg.height]
             self.get_logger().info(f'Camera {msg.width}x{msg.height}, fx {self.K[0, 0]:.0f} px')
             if self.flight is not None and self.slam is None:
                 self.slam = GroundSlam(self.K, self.D, self.params)
+            if self.flight_log is not None:
+                self.flight_log.meta(self.log_meta())
 
     def on_pose(self, msg):
         p, q = msg.pose.position, msg.pose.orientation
         self.pose = ((p.x, p.y, p.z), (q.x, q.y, q.z, q.w))
         self.pose_time = time.monotonic()
+        if self.flight_log is not None:
+            st = msg.header.stamp
+            self.flight_log.pose(stamp=st.sec + st.nanosec * 1e-9, p=list(self.pose[0]), q=list(self.pose[1]))
 
     def on_origin(self, msg):
         self.origin = (msg.position.latitude, msg.position.longitude, msg.position.altitude)
 
     def on_state(self, msg):
-        if not msg.connected:
-            return                   # MAVROS lost the flight controller: armed means nothing now
-        was, self.armed = self.armed, bool(msg.armed)
+        seen = (bool(msg.connected), bool(msg.armed), msg.mode)
+        changed, self.mavros_state = seen != self.mavros_state, seen
+        if msg.connected:
+            self.flights_on(bool(msg.armed))
+        if changed:
+            self.event('mavros_state', connected=seen[0], armed=seen[1], mode=seen[2])
+
+    def flights_on(self, armed):
+        was, self.armed = self.armed, armed
         if not self.require_armed:
             if was and not self.armed:
                 self.end_flight('disarmed')
@@ -186,6 +228,7 @@ class ParentSlam(Node):
         self.mosaic = None
         self.path.poses.clear()
         self.here = None
+        self.open_log(why)
         self.get_logger().info(f'New flight ({why}): new map, mosaic will be {self.flight["base"]}.png')
         self.set_state('waiting')
 
@@ -202,8 +245,56 @@ class ParentSlam(Node):
             self.writer.save(flight['base'], self.mosaic, self.trail(), self.here, self.meta(flight, why))
             self.saved_pub.publish(String(data=flight['base'] + '.png'))
             self.get_logger().info(f'Flight over ({why}, {duration:.0f} s): saving {flight["base"]}.png')
+        self.close_log(why, duration)
         self.slam = self.mosaic = None
         self.set_state('idle')
+
+    # ----------------------------------------------------------- debug log
+
+    def open_log(self, why):
+        if not self.log_dir:
+            return
+        stem = os.path.basename(self.flight['base']).replace('mosaic_', 'flight_', 1)
+        directory = os.path.join(self.log_dir, stem)
+        try:
+            self.flight_log = FlightLog(directory, self.log_images, self.log_max_mb, log=self._log)
+        except OSError as e:
+            self.get_logger().error(f'No debug log this flight: {e}')
+            return
+        self.flight['log'] = directory
+        self.flight_log.meta(self.log_meta())
+        self.flight_log.event('flight_start', why=why)
+        self.get_logger().info(f'Debug log: {directory}')
+
+    def close_log(self, why, duration):
+        log, self.flight_log = self.flight_log, None
+        if log is None:
+            return
+        log.event('flight_end', why=why, seconds=round(duration, 1),
+                  mosaic_frames=self.mosaic.frames if self.mosaic is not None else 0,
+                  restarts=self.slam.resets if self.slam is not None else 0)
+        if self.slam is not None and len(self.slam.pts):
+            log.save_map(points=self.slam.pts, descriptors=self.slam.desc, keyframe=self.slam.kf_of,
+                         seen=self.slam.seen, found=self.slam.found)
+        log.close()
+        self.get_logger().info(f'Debug log closed: {log.frames} frames, {log.images_written} images '
+                               f'({log.bytes / 1e6:.0f} MB), {log.images_dropped} dropped')
+
+    def log_meta(self):
+        return {
+            'node': 'parent_slam',
+            'created': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+            'mosaic': self.flight['base'] + '.png' if self.flight else None,
+            'params': self.param_values,
+            'slam_params': asdict(self.params),
+            'K': as_list(self.K), 'D': as_list(self.D), 'image_size': self.image_size,
+            'r_body_cam': as_list(self.r_body_cam), 't_body_cam': as_list(self.t_body_cam),
+            'ground_up': self.ground_up,
+            'topics': self.topics,
+            'versions': {'python': sys.version.split()[0], 'opencv': cv2.__version__, 'numpy': np.__version__},
+            'git': self.git,
+            'host': socket.gethostname(),
+        }
 
     def meta(self, flight, ended):
         meta = {
@@ -225,6 +316,7 @@ class ParentSlam(Node):
         if state != self.last_state:
             self.state_pub.publish(String(data=state))
             self.get_logger().info(f'SLAM {state}')
+            self.event('slam_state', state=state)
             self.last_state = state
 
     # ------------------------------------------------------------ processing
@@ -234,6 +326,9 @@ class ParentSlam(Node):
             return                               # disarmed: nothing to do
         if self.slam is None:
             self.get_logger().warn('Waiting for camera_info', throttle_duration_sec=5.0)
+            if not self.flight.get('said_no_info'):
+                self.flight['said_no_info'] = True
+                self.event('warning', text=f'images but no camera_info on {self.topics["camera_info"]}')
             return
         if isinstance(msg, CompressedImage):
             gray = cv2.imdecode(np.frombuffer(msg.data, np.uint8), cv2.IMREAD_GRAYSCALE)
@@ -241,15 +336,20 @@ class ParentSlam(Node):
             gray = to_gray(msg.encoding, msg.height, msg.width, msg.step, msg.data, msg.is_bigendian)
         if gray is None:
             self.get_logger().error(f'Cannot read {msg.encoding} images', throttle_duration_sec=5.0)
+            if not self.flight.get('said_encoding'):
+                self.flight['said_encoding'] = True
+                self.event('error', text=f'cannot read {msg.encoding} images')
             return
         stamp = msg.header.stamp
         if stamp.sec == 0 and stamp.nanosec == 0:
             stamp = self.get_clock().now().to_msg()
 
         prior = self.prior()
+        t_img = stamp.sec + stamp.nanosec * 1e-9
         t0 = time.perf_counter()
-        res = self.slam.process(gray, stamp.sec + stamp.nanosec * 1e-9, prior=prior)
-        self.proc_ms = 0.9 * self.proc_ms + 0.1 * 1000.0 * (time.perf_counter() - t0)
+        res = self.slam.process(gray, t_img, prior=prior)
+        ms = 1000.0 * (time.perf_counter() - t0)
+        self.proc_ms = 0.9 * self.proc_ms + 0.1 * ms
 
         self.set_state(res.state)
         if res.state == 'waiting':
@@ -259,14 +359,38 @@ class ParentSlam(Node):
             self.get_logger().info(f'Waiting to start the map: {why}', throttle_duration_sec=5.0)
         if res.loop_closed:
             self.get_logger().info(f'Loop closed: moved {100 * res.correction:.1f} cm')
+            self.event('loop_closed', on=res.loop_closed, correction=res.correction)
+        painted = False
         if res.ok:
             self.publish_pose(stamp, res, prior)
             if res.keyframe and -res.c[2] >= self.mosaic_min_height:
                 if self.mosaic is None:
                     self.mosaic = GroundMosaic(self.slam.K, self.slam.D, self.mosaic_resolution, self.mosaic_max_px)
-                self.mosaic.add(gray, res.R_wc, res.c)
+                painted = self.mosaic.add(gray, res.R_wc, res.c)
+        if self.flight_log is not None:
+            self.log_frame(gray, t_img, msg, prior, res, ms, painted)
         if self.debug and self.debug_pub.get_subscription_count():
             self.publish_debug(gray, res)
+
+    def log_frame(self, gray, t_img, msg, prior, res, ms, painted):
+        mavros = None
+        if self.pose is not None:
+            mavros = {'p': list(self.pose[0]), 'q': list(self.pose[1]),
+                      'age': round(time.monotonic() - self.pose_time, 4)}
+        self.flight_log.frame({
+            'stamp': t_img,
+            'encoding': getattr(msg, 'encoding', getattr(msg, 'format', '')),
+            'prior': None if prior is None else {'R_wc': as_list(prior[0]), 'c': as_list(prior[1])},
+            'mavros': mavros,
+            'proc_ms': round(ms, 2),
+            'state': res.state, 'ok': bool(res.ok),
+            'R_wc': as_list(res.R_wc) if res.ok else None,
+            'c': as_list(res.c) if res.ok else None,
+            'inliers': int(res.inliers), 'matches': int(res.matches), 'landmarks': int(res.landmarks),
+            'features': int(len(res.features)), 'keyframe': bool(res.keyframe),
+            'loop_closed': res.loop_closed, 'correction': float(res.correction),
+            'resets': int(self.slam.resets), 'painted': bool(painted),
+        }, gray)
 
     def publish_pose(self, stamp, res, prior):
         R_wb, p = body_from_camera(res.R_wc, res.c, self.r_body_cam, self.t_body_cam)
@@ -336,12 +460,25 @@ class ParentSlam(Node):
         self.debug_pub.publish(self.jpeg(img, 70))
 
     def finish(self):
-        """Shutting down: save a flight in progress, and let any write finish."""
+        """Shutting down: save a flight in progress and its log, and let any write finish."""
         if self.flight is not None and self.mosaic is not None and self.mosaic.frames:
             self.writer.wait()
             self.writer.save(self.flight['base'], self.mosaic, self.trail(), self.here,
                              self.meta(self.flight, 'node stopped mid-flight'), background=False)
+        if self.flight is not None:
+            self.close_log('node stopped mid-flight', time.monotonic() - self.flight['start_mono'])
         self.writer.wait()
+
+
+def git_commit():
+    """The repo's commit this code came from, if it can tell (for the debug log)."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        out = subprocess.run(['git', '-C', here, 'rev-parse', '--short', 'HEAD'],
+                             capture_output=True, text=True, timeout=2.0)
+        return out.stdout.strip() or None
+    except Exception:
+        return None
 
 
 def main():

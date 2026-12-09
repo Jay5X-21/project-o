@@ -24,6 +24,7 @@ setup(
     entry_points={
         'console_scripts': [
             'parent_slam = parent_slam.node:main',
+            'cube_flight = parent_slam.cube_flight:main',
         ],
     },
 )
