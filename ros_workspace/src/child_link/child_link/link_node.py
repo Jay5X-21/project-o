@@ -14,6 +14,9 @@ Subscribes (best effort, like the C6)
     /gcs/drone_<ID>/command   std_msgs/String   COMMAND_ARM, COMMAND_MISSION_START, COMMAND_ELAND, ...
     /gcs/drone_<ID>/config    std_msgs/String   CONFIG_SOURCE_RC, CONFIG_SOURCE_GCS
     /gcs/drone_<ID>/control   PoseStamped       setpoint: N, E, Up (m) and yaw
+    /gcs/drone_<ID>/velocity  Twist             linear: N, E, Up (m/s); angular.z: yaw rate
+                                                (rad/s, clockwise like PX4's yaw). Sent to PX4 at
+                                                once; the drone holds where it is when they stop
     /gcs/drone_<ID>/vision    PoseStamped       ground SLAM pose (slam_node, forward_to_px4),
                                                 sent to PX4 as VISION_POSITION_ESTIMATE
 Publishes
@@ -36,7 +39,7 @@ os.environ.setdefault('MAVLINK20', '1')
 os.environ.setdefault('MAVLINK_DIALECT', 'common')
 
 import rclpy
-from geometry_msgs.msg import PoseStamped, Vector3
+from geometry_msgs.msg import PoseStamped, Twist, Vector3
 from pymavlink import mavutil
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
@@ -53,6 +56,7 @@ RELIABLE = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, history=HistoryPol
 
 POSITION_ONLY = 0b0000111111111000     # SET_POSITION_TARGET_LOCAL_NED type_mask: x, y, z
 POSITION_YAW = 0b0000101111111000      # x, y, z and yaw
+VELOCITY_YAW_RATE = 0b0000010111000111 # vx, vy, vz and yaw rate
 FORCE_DISARM = 21196.0                 # MAV_CMD_COMPONENT_ARM_DISARM param2: disarm in flight
 PX4_MAIN_MODES = {1: 'MANUAL', 2: 'ALTCTL', 3: 'POSCTL', 4: 'AUTO', 5: 'ACRO',
                   6: 'OFFBOARD', 7: 'STABILIZED', 8: 'RATTITUDE'}
@@ -97,6 +101,7 @@ class ChildLink(Node):
         self.create_subscription(String, f'/gcs/{d}/command', self.on_command, BEST_EFFORT)
         self.create_subscription(String, f'/gcs/{d}/config', self.on_config, BEST_EFFORT)
         self.create_subscription(PoseStamped, f'/gcs/{d}/control', self.on_control, BEST_EFFORT)
+        self.create_subscription(Twist, f'/gcs/{d}/velocity', self.on_velocity, BEST_EFFORT)
         self.create_subscription(PoseStamped, f'/gcs/{d}/vision', self.on_vision, BEST_EFFORT)
 
         # PX4 telemetry, written by the receive thread
@@ -142,6 +147,13 @@ class ChildLink(Node):
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
         self.run(self.logic.control(p.x, p.y, p.z, yaw, time.monotonic()))
 
+    def on_velocity(self, msg):
+        v = (msg.linear.x, msg.linear.y, msg.linear.z, msg.angular.z)
+        if not all(math.isfinite(x) for x in v):
+            self.get_logger().warn(f'velocity ignored: {v}', throttle_duration_sec=2.0)
+            return
+        self.run(self.logic.velocity(*v, time.monotonic()))
+
     def on_tick(self):
         now = time.monotonic()
         if self.last_rx is not None:
@@ -164,6 +176,11 @@ class ChildLink(Node):
                     self.boot_ms(), self.px4_sysid, self.px4_compid, mavlink.MAV_FRAME_LOCAL_NED,
                     POSITION_ONLY if yaw is None else POSITION_YAW,
                     x, y, z, 0, 0, 0, 0, 0, 0, yaw or 0.0, 0))
+            elif kind == 'velocity':
+                _, vx, vy, vz, yaw_rate = action
+                self.send(lambda m: m.set_position_target_local_ned_send(
+                    self.boot_ms(), self.px4_sysid, self.px4_compid, mavlink.MAV_FRAME_LOCAL_NED,
+                    VELOCITY_YAW_RATE, 0, 0, 0, vx, vy, vz, 0, 0, 0, 0, yaw_rate))
             elif kind == 'mode':
                 self.get_logger().info(f'PX4 mode -> {PX4_MAIN_MODES.get(action[1] >> 16, action[1])}')
                 self.send(lambda m: m.set_mode_send(
@@ -261,6 +278,7 @@ class ChildLink(Node):
                 self.velocity_pub.publish(Vector3(x=msg.vx, y=msg.vy, z=msg.vz))
                 self.counts['position'] += 1
             elif kind == 'ATTITUDE':
+                self.logic.yaw = msg.yaw
                 self.attitude_pub.publish(Vector3(x=msg.roll, y=msg.pitch, z=msg.yaw))
             elif kind == 'BATTERY_STATUS':
                 self.battery = msg.battery_remaining

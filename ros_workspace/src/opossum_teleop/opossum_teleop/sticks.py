@@ -1,10 +1,12 @@
 """Stick maths for child_teleop. No ROS here, so it can be tested on its own.
 
-Positions are in the child's PX4 local frame as North, East, Up: what the firmware
-publishes on /<drone>/position and takes on /gcs/<drone>/control. Headings are radians
-clockwise from North (PX4 yaw).
+Positions are in the child's PX4 local frame as North, East, Up: what child_link publishes
+on /<drone>/position and takes on /gcs/<drone>/control. Velocities are North, East, Up in
+m/s, plus a yaw rate, as child_link takes them on /gcs/<drone>/velocity. Headings are
+radians clockwise from North (PX4 yaw); a positive yaw rate turns clockwise.
 """
 
+import collections
 import math
 from dataclasses import dataclass
 
@@ -15,7 +17,6 @@ class Limits:
     speed: float           # m/s horizontal at full stick
     climb_rate: float      # m/s at full stick
     yaw_rate: float        # rad/s at full stick
-    max_lead: float        # m the setpoint may run ahead of the drone
     max_distance: float    # m from home, horizontal
     min_height: float      # local Up (m)
     max_height: float
@@ -36,24 +37,12 @@ def wrap_angle(angle):
 
 
 def yaw_to_quaternion(yaw):
-    """Quaternion (x, y, z, w) for a rotation of `yaw` about z. The firmware takes yaw back out with atan2."""
+    """Quaternion (x, y, z, w) for a rotation of `yaw` about z. child_link takes yaw back out with atan2."""
     return 0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0)
 
 
 def distance(a, b):
     return math.sqrt(sum((p - q) ** 2 for p, q in zip(a, b)))
-
-
-def step_toward(start, goal, limit):
-    """goal, or the point `limit` from start on the way to it."""
-    length = distance(start, goal)
-
-    if length <= limit:
-        return tuple(goal)
-
-    scale = limit / length
-
-    return tuple(s + (g - s) * scale for s, g in zip(start, goal))
 
 
 def clamp_setpoint(point, limits):
@@ -70,29 +59,66 @@ def clamp_setpoint(point, limits):
     return north, east, min(max(up, limits.min_height), limits.max_height)
 
 
-def move_setpoint(setpoint, heading, position, sticks, dt, limits):
-    """Move the setpoint by the sticks for dt seconds.
+def stick_velocity(sticks, heading, limits):
+    """The velocity the sticks ask for: (v_north, v_east, v_up, yaw_rate).
 
-    setpoint, position: (North, East, Up). heading: the setpoint's heading.
-    sticks: (forward, right, up, yaw_right), each -1 to 1; forward and right follow the heading.
-    Returns the new (setpoint, heading).
+    sticks: (forward, right, up, yaw_right), each -1 to 1; forward and right follow the
+    drone's heading.
     """
     forward, right, up, yaw_right = sticks
-    heading = wrap_angle(heading + yaw_right * limits.yaw_rate * dt)
-
-    # Sticks centred: hold the setpoint, so the drone stays put.
-    if forward == 0.0 and right == 0.0 and up == 0.0:
-        return tuple(setpoint), heading
-
     c, s = math.cos(heading), math.sin(heading)
-    step = limits.speed * dt
-    moved = (setpoint[0] + (forward * c - right * s) * step,
-             setpoint[1] + (forward * s + right * c) * step,
-             setpoint[2] + up * limits.climb_rate * dt)
 
-    # PX4 flies to a far setpoint at full speed. Stay at most max_lead ahead of the drone (or
-    # no further than the setpoint already is), so letting go stops it within about max_lead.
-    reach = max(limits.max_lead, distance(position, setpoint))
-    moved = step_toward(position, moved, reach)
+    return ((forward * c - right * s) * limits.speed,
+            (forward * s + right * c) * limits.speed,
+            up * limits.climb_rate,
+            yaw_right * limits.yaw_rate)
 
-    return clamp_setpoint(moved, limits), heading
+
+def fence_velocity(velocity, position, limits, stop_time=1.0):
+    """The velocity, slowed down near the fence so the drone stops at it.
+
+    Toward the horizontal fence, or the height limits, the drone may move at most at
+    (distance left) / stop_time: it slows down smoothly and never gets there at speed.
+    Away from them, and along them, the velocity is unchanged.
+    """
+    v_north, v_east, v_up, yaw_rate = velocity
+    north, east, up = position
+    d_north, d_east = north - limits.home[0], east - limits.home[1]
+    away = math.hypot(d_north, d_east)
+
+    if away > 1e-6:
+        u_north, u_east = d_north / away, d_east / away
+        outward = v_north * u_north + v_east * u_east
+        allowed = max(0.0, limits.max_distance - away) / stop_time
+
+        if outward > allowed:
+            v_north -= (outward - allowed) * u_north
+            v_east -= (outward - allowed) * u_east
+
+    v_up = min(v_up, max(0.0, limits.max_height - up) / stop_time)
+    v_up = max(v_up, -max(0.0, up - limits.min_height) / stop_time)
+
+    return v_north, v_east, v_up, yaw_rate
+
+
+class Speedometer:
+    """The drone's speed (m/s, 3D) from its last positions, over about `window` seconds."""
+
+    def __init__(self, window=0.3):
+        self.window = window
+        self.samples = collections.deque()      # (time, position)
+
+    def add(self, time, position):
+        self.samples.append((time, tuple(position)))
+
+        while len(self.samples) > 2 and self.samples[1][0] <= time - self.window:
+            self.samples.popleft()
+
+    def speed(self, now, max_age=0.5):
+        """None while it doesn't know: fewer than two positions, or none for max_age."""
+        if len(self.samples) < 2 or now - self.samples[-1][0] > max_age:
+            return None
+
+        (t0, p0), (t1, p1) = self.samples[0], self.samples[-1]
+
+        return distance(p0, p1) / (t1 - t0) if t1 > t0 else None

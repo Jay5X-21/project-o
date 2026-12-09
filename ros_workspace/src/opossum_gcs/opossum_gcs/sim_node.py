@@ -5,7 +5,7 @@ without hardware.
     ros2 launch opossum_rviz sim.launch.py      # sim + coordinator + viz + RViz
 
 Child  (drone_<child_id>): mimics child_link (ros_workspace/src/child_link) and its drone
-       in:  /gcs/<child>/command, /gcs/<child>/control
+       in:  /gcs/<child>/command, /gcs/<child>/control, /gcs/<child>/velocity
        out: /<child>/state, /<child>/position, /<child>/attitude, /<child>/battery
 Parent: mimics MAVROS on the Jetson
        in:  /mavros/setpoint_position/local, /mavros/set_mode, /mavros/cmd/arming,
@@ -33,7 +33,7 @@ import random
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from geometry_msgs.msg import PointStamped, PoseStamped, Vector3
+from geometry_msgs.msg import PointStamped, PoseStamped, Twist, Vector3
 from mavros_msgs.msg import State
 from mavros_msgs.srv import CommandBool, CommandLong, SetMode
 from std_msgs.msg import Empty, Int8, String
@@ -45,7 +45,9 @@ FALL_SPEED = 3.0         # m/s, unpowered drop (simplified)
 LAND_SPEED = 0.7         # m/s, PX4 MPC_LAND_SPEED
 CLIMB_SPEED = 1.0        # m/s
 YAW_RATE = math.radians(90.0)
-FIRMWARE_TAKEOFF = 1.5   # m, MISSION_TAKEOFF_ALT_M in the firmware (absolute, child local frame)
+FIRMWARE_TAKEOFF = 1.5   # m, child_link's takeoff_height (absolute, child local frame)
+CLIMB_TOLERANCE = 0.15   # m, child_link's climb_tolerance: the climb ends this close to it
+VELOCITY_TIMEOUT = 0.3   # s, child_link's velocity_timeout: then it holds where it is
 OFFBOARD_TIMEOUT = 0.5   # s, PX4 COM_OF_LOSS_T
 BALL_RADIUS = 0.11
 CLOSE_CALL = 0.5         # m, 3D distance between airborne drones that counts as a close call
@@ -58,15 +60,20 @@ class SimDrone:
         self.max_speed = max_speed
         self.pos = [0.0, 0.0, 0.0]
         self.yaw = 0.0           # world: clockwise from forward
-        self.motion = 'off'      # 'off' (motors stopped), 'track' (fly to target), 'land' (descend in place)
+        self.motion = 'off'      # 'off' (motors stopped), 'track' (fly to target), 'velocity', 'land' (descend in place)
         self.target = None
         self.target_yaw = None
+        self.velocity = (0.0, 0.0, 0.0, 0.0)     # 'velocity': x, y, z m/s and yaw rate (clockwise)
 
     def track(self, target, yaw=None):
         self.motion = 'track'
         self.target = list(target)
         if yaw is not None:
             self.target_yaw = yaw
+
+    def fly(self, velocity):
+        self.motion = 'velocity'
+        self.velocity = tuple(velocity)
 
     def step(self, dt, floor):
         x, y, z = self.pos
@@ -88,6 +95,16 @@ class SimDrone:
             if self.target_yaw is not None:
                 error = wrap_angle(self.target_yaw - self.yaw)
                 self.yaw = wrap_angle(self.yaw + max(-YAW_RATE * dt, min(YAW_RATE * dt, error)))
+
+        elif self.motion == 'velocity':
+            vx, vy, vz, yaw_rate = self.velocity
+            speed = math.hypot(vx, vy)
+            if speed > self.max_speed:
+                vx, vy = vx * self.max_speed / speed, vy * self.max_speed / speed
+            vz = max(-CLIMB_SPEED, min(CLIMB_SPEED, vz))
+            x, y, z = x + vx * dt, y + vy * dt, z + vz * dt
+            self.yaw = wrap_angle(self.yaw + max(-YAW_RATE, min(YAW_RATE, yaw_rate)) * dt)
+            self.target_yaw = None
 
         self.pos = [x, y, max(floor, z)]
 
@@ -133,6 +150,7 @@ class SimNode(Node):
         self.child_battery_pub = self.create_publisher(Int8, f'/{c}/battery', sensor)
         self.create_subscription(String, f'/gcs/{c}/command', self.on_child_command, 10)
         self.create_subscription(PoseStamped, f'/gcs/{c}/control', self.on_child_control, 10)
+        self.create_subscription(Twist, f'/gcs/{c}/velocity', self.on_child_velocity, sensor)
 
         # Parent: MAVROS interface
         self.parent_state_pub = self.create_publisher(State, f'{mavros}/state', 10)
@@ -162,7 +180,7 @@ class SimNode(Node):
         self.create_timer(1.0, self.publish_slow)
 
         self.get_logger().info(
-            f'Sim: {self.child_name} (firmware) on {self.parent_name} (MAVROS at {mavros}), '
+            f'Sim: {self.child_name} (child_link) on {self.parent_name} (MAVROS at {mavros}), '
             f'facing {math.degrees(self.heading):.0f} deg, ball at {self.ball[0]:.1f} m forward, {self.ball[1]:.1f} m right')
 
     # ------------------------------------------------------------------ setup
@@ -181,6 +199,10 @@ class SimNode(Node):
         self.child_state = 'disarmed'
         self.child_home = None
         self.child_setpoint = None
+        self.child_setpoint_time = None
+        self.child_velocity = None
+        self.child_velocity_time = None
+        self.child_following = False
         self.mission_start = 0.0
         self.eland_start = 0.0
 
@@ -206,7 +228,7 @@ class SimNode(Node):
         over = math.hypot(self.child.pos[0] - self.parent.pos[0], self.child.pos[1] - self.parent.pos[1]) < 0.15
         return top if over and self.child.pos[2] >= top - 0.05 else 0.0
 
-    # ------------------------------------------------------- child firmware
+    # ------------------------------------------------------- child_link
 
     def set_child_state(self, state):
         if state != self.child_state:
@@ -234,7 +256,9 @@ class SimNode(Node):
         elif command == 'COMMAND_MISSION_START':
             if self.child_state == 'armed':
                 self.mission_start = self.now()
-                self.child_setpoint = None       # firmware clears stale setpoints
+                self.child_setpoint = self.child_setpoint_time = None   # child_link clears stale commands
+                self.child_velocity = self.child_velocity_time = None
+                self.child_following = False
                 self.set_child_state('mission')
             else:
                 self.get_logger().warn(f'{self.child_name}: mission blocked in state {self.child_state}')
@@ -257,16 +281,39 @@ class SimNode(Node):
         p = msg.pose.position
         target = list(self.child_frame.to_mission((p.x, p.y, p.z)))
         self.child_setpoint = (target, wrap_angle(quaternion_to_yaw(q.x, q.y, q.z, q.w) - self.heading))
+        self.child_setpoint_time = self.now()
+
+    def on_child_velocity(self, msg):
+        # N, E, Up in the child's local frame, turned into the sim world (mission frame).
+        v_north, v_east, v_up = msg.linear.x, msg.linear.y, msg.linear.z
+        c, s = math.cos(self.heading), math.sin(self.heading)
+        self.child_velocity = (v_north * c + v_east * s, -v_north * s + v_east * c, v_up, msg.angular.z)
+        self.child_velocity_time = self.now()
 
     def child_tick(self, now):
         if self.child_state == 'mission':
             t = now - self.mission_start
             home_n, home_e, _ = self.child_frame.to_local(self.child_home or self.child.pos)
             climb = list(self.child_frame.to_mission((home_n, home_e, FIRMWARE_TAKEOFF)))
+            up = self.child_frame.to_local(self.child.pos)[2]
 
             if t < 1.5:          # setpoint stream, offboard switch, arm
-                pass
-            elif t < 6.5 or self.child_setpoint is None:   # firmware's own climb, then hover until setpoints arrive
+                return
+            if not self.child_following:   # child_link's climb: 5 s, or until it is there
+                if t < 6.5 and up < FIRMWARE_TAKEOFF - CLIMB_TOLERANCE:
+                    return self.child.track(climb)
+                self.child_following = True
+
+            velocity_newest = (self.child_velocity_time is not None and
+                               (self.child_setpoint_time is None or self.child_velocity_time > self.child_setpoint_time))
+            if velocity_newest:
+                if now - self.child_velocity_time <= VELOCITY_TIMEOUT:
+                    return self.child.fly(self.child_velocity)
+                # The velocity commands stopped: child_link holds where it is.
+                self.child_setpoint = (list(self.child.pos), self.child.yaw)
+                self.child_setpoint_time = now
+
+            if self.child_setpoint is None:          # hover over home until setpoints arrive
                 self.child.track(climb)
             else:
                 target, yaw = self.child_setpoint
@@ -275,7 +322,7 @@ class SimNode(Node):
         elif self.child_state == 'landing':
             if self.child.motion == 'track':
                 self.child.motion = 'land'
-            # The firmware reports disarmed 5 s after ELAND, even if PX4 is still landing.
+            # child_link reports disarmed 5 s after ELAND, even if PX4 is still landing.
             if now - self.eland_start >= 5.0:
                 self.set_child_state('disarmed')
 

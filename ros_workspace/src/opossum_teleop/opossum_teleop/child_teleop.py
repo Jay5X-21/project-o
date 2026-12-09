@@ -4,17 +4,17 @@
     ros2 launch opossum_teleop child_teleop.launch.py
 
 Controls (Mode 2; the right stick moves the drone relative to its nose)
-    X            take off: COMMAND_ARM, COMMAND_MISSION_START, then the firmware arms PX4
-                 and climbs to 1.5 m. The sticks come alive takeoff_time (7 s) after that.
-                 If the child is already flying (state mission), X takes over from where
-                 it is instead.
+    X            take off: COMMAND_ARM, COMMAND_MISSION_START, then child_link arms PX4 and
+                 climbs to 1.5 m. The sticks come alive as soon as it is there (at most
+                 takeoff_time, 7 s, after the start). If the child is already flying (state
+                 mission), X takes over from where it is instead.
     A            KILL: COMMAND_KILL, motors off at once. The drone falls.
     B            land where it is: COMMAND_ELAND (PX4 land mode).
     Y            land on the parent's platform, guided by its tags (below). Y again, or
                  any stick, hands the drone back to you where it is.
     left stick   up / down: climb / descend; left / right: turn
     right stick  up / down: forward / back; left / right: slide left / right
-    Sticks centred: the drone holds where it is.
+    Sticks centred: the drone brakes and holds where it stops.
 
 Landing on the platform (Y)
     Needs child_vision running (ros2 launch opossum_gcs vision.launch.py) and the platform
@@ -27,17 +27,21 @@ Landing on the platform (Y)
     works after a takeoff with X, on the ground or on the platform.
 
 How it flies
-    The firmware only takes position setpoints (/gcs/<drone>/control), so the sticks move a
-    setpoint: full stick moves it at max_speed (climb_rate, yaw_rate_deg). It never runs more
-    than max_lead ahead of the drone, so letting go stops the drone within about max_lead.
-    It stays within max_distance of the takeoff spot and between min_height and max_height
-    (local Up, as on /<drone>/position).
+    The sticks set the drone's velocity: /gcs/<drone>/velocity, which child_link sends to PX4
+    as a velocity setpoint as soon as it arrives (each /joy message, and at `rate`). Full
+    stick is max_speed (climb_rate, yaw_rate_deg); forward and sideways follow the drone's
+    nose. Let go and the drone brakes; once it is slower than stop_speed (or after stop_time)
+    it holds that position (/gcs/<drone>/control), and the left stick still turns it there.
+    Toward the fence (max_distance from the takeoff spot, min_height to max_height, local Up
+    as on /<drone>/position) the velocity is slowed down, so the drone stops at the fence.
 
 Failsafes
-    - No /joy for joy_timeout: the sticks count as centred (hold).
+    - No /joy for joy_timeout: the sticks count as centred (brake and hold).
     - No /joy for joy_lost_land while flying: E-LAND. A platform landing carries on.
-    - Stale position: the setpoint stops moving. If the firmware loses the GCS it lands by itself.
-    - The child leaves mission state (E-LAND / KILL from the RViz panel, a firmware failsafe):
+    - Stale telemetry: zero velocity, or the hold. If /velocity stops, child_link holds the
+      drone where it is (after 0.3 s); if Wi-Fi drops, the Pi's relay brakes it to zero
+      velocity and lands it after 2 s.
+    - The child leaves mission state (E-LAND / KILL from the RViz panel, a PX4 or relay failsafe):
       this node stops sending setpoints until X.
     - Ctrl-C while this node flies the child: E-LAND.
 
@@ -47,7 +51,8 @@ setpoints. Without hardware, run `ros2 run opossum_gcs sim_node` for a simulated
 Topics (drone = drone_1)
     in:  /joy, /<drone>/state, /<drone>/position (N, E, Up), /<drone>/attitude (roll, pitch, yaw),
          /gcs/vision/<drone>/platform (child_vision: platform centre, local frame)
-    out: /gcs/<drone>/command, /gcs/<drone>/control
+    out: /gcs/<drone>/command, /gcs/<drone>/velocity (sticks), /gcs/<drone>/control (hold, takeoff,
+         platform landing)
 """
 
 import math
@@ -56,14 +61,15 @@ import time
 from dataclasses import fields
 
 import rclpy
-from geometry_msgs.msg import PoseStamped, Vector3
+from geometry_msgs.msg import PoseStamped, Twist, Vector3
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Joy
 from std_msgs.msg import String
 
 from opossum_teleop.docking import DockParams, Docking
-from opossum_teleop.sticks import Limits, clamp_setpoint, deadzone, move_setpoint, yaw_to_quaternion
+from opossum_teleop.sticks import (Limits, Speedometer, clamp_setpoint, deadzone, fence_velocity,
+                                   stick_velocity, wrap_angle, yaw_to_quaternion)
 
 # Phases in which this node streams setpoints to a flying child.
 STREAMING = ('TAKEOFF', 'FLYING', 'DOCKING')
@@ -78,7 +84,7 @@ IN_CHARGE = ('STARTING', 'TAKEOFF', 'FLYING', 'DOCKING', 'LANDING')
 class Retry:
     """Re-sends a command every `period` s until done() or `timeout` s have passed.
 
-    The firmware's command subscription is best effort over Wi-Fi, so one send is not enough.
+    child_link's command subscription is best effort, so one send is not enough.
     poll() returns True once done, False once timed out and None while waiting.
     """
 
@@ -112,7 +118,7 @@ class ChildTeleop(Node):
 
         p = lambda name, default: self.declare_parameter(name, default).value
         self.drone = p('drone', 'drone_1')
-        rate = p('rate', 10.0)
+        self.rate = p('rate', 20.0)
 
         # Controller. Defaults: joy's game_controller_node, whose Xbox layout is the same over
         # USB and Bluetooth. ROS joy convention: stick up and stick left are positive.
@@ -132,12 +138,14 @@ class ChildTeleop(Node):
         self.max_speed = p('max_speed', 1.0)
         self.climb_rate = p('climb_rate', 0.5)
         self.yaw_rate = math.radians(p('yaw_rate_deg', 45.0))
-        self.max_lead = p('max_lead', 1.0)
         self.max_distance = p('max_distance', 5.0)
         self.min_height = p('min_height', 0.5)
         self.max_height = p('max_height', 3.0)
         self.takeoff_height = p('takeoff_height', 1.5)
         self.takeoff_time = p('takeoff_time', 7.0)
+        self.takeoff_tolerance = p('takeoff_tolerance', 0.15)
+        self.stop_speed = p('stop_speed', 0.15)
+        self.stop_time = p('stop_time', 1.5)
         self.telemetry_timeout = p('telemetry_timeout', 1.0)
 
         if not self.min_height <= self.takeoff_height <= self.max_height:
@@ -150,6 +158,7 @@ class ChildTeleop(Node):
         d = self.drone
         self.command_pub = self.create_publisher(String, f'/gcs/{d}/command', 10)
         self.control_pub = self.create_publisher(PoseStamped, f'/gcs/{d}/control', 10)
+        self.velocity_pub = self.create_publisher(Twist, f'/gcs/{d}/velocity', 10)
         self.create_subscription(String, f'/{d}/state', self.on_state, 10)
         self.create_subscription(Vector3, f'/{d}/position', self.on_position, qos_profile_sensor_data)
         self.create_subscription(Vector3, f'/{d}/attitude', self.on_attitude, qos_profile_sensor_data)
@@ -165,6 +174,7 @@ class ChildTeleop(Node):
         self.heading_time = None
         self.platform = None         # (North, East) of the platform centre, from the last tag fix
         self.platform_time = None
+        self.speedometer = Speedometer()
 
         # Controller
         self.axes = []
@@ -176,13 +186,15 @@ class ChildTeleop(Node):
         self.phase_start = time.monotonic()
         self.check = None            # Retry for the command of the current phase
         self.limits = None           # fence and speeds of the current flight
-        self.setpoint = None         # (North, East, Up)
+        self.setpoint = None         # (North, East, Up) to hold; None while the sticks fly it
         self.setpoint_heading = None
+        self.stopping_since = None   # sticks let go, braking before the hold
+        self.last_fly = None
         self.docked_up = None        # local Up at takeoff: the height the platform landing aims for
         self.docking = None          # Docking while landing on the platform
         self.last_tick = time.monotonic()
 
-        self.create_timer(1.0 / rate, self.tick)
+        self.create_timer(1.0 / self.rate, self.tick)
 
         self.get_logger().info(
             f'Flying {d} with the controller on /joy: X take off, B land, Y land on the platform, A KILL. '
@@ -202,6 +214,7 @@ class ChildTeleop(Node):
     def on_position(self, msg):
         self.position = (msg.x, msg.y, msg.z)
         self.position_time = time.monotonic()
+        self.speedometer.add(self.position_time, self.position)
 
     def on_attitude(self, msg):
         self.heading = msg.z
@@ -236,6 +249,10 @@ class ChildTeleop(Node):
         elif pressed(self.button_takeoff):
             self.takeoff()
 
+        # Stick moves go out at once, not at the next tick.
+        if self.phase == 'FLYING' and self.state == 'mission':
+            self.fly(self.joy_time)
+
     # ---------------------------------------------------------------- buttons
 
     def takeoff(self):
@@ -251,7 +268,7 @@ class ChildTeleop(Node):
 
         north, east, up = self.position
         self.limits = Limits(home=(north, east), speed=self.max_speed, climb_rate=self.climb_rate,
-                             yaw_rate=self.yaw_rate, max_lead=self.max_lead, max_distance=self.max_distance,
+                             yaw_rate=self.yaw_rate, max_distance=self.max_distance,
                              min_height=self.min_height, max_height=self.max_height)
         self.setpoint_heading = self.heading
 
@@ -329,7 +346,7 @@ class ChildTeleop(Node):
 
     def kill(self, reason='KILL'):
         self.get_logger().error(f'{reason}: motors off')
-        self.send('COMMAND_KILL')   # at once, even if the firmware already reports killed
+        self.send('COMMAND_KILL')   # at once, even if child_link already reports killed
         self.check = Retry(lambda: self.send('COMMAND_KILL'), lambda: self.state == 'killed',
                            period=0.2, timeout=3.0)
         self.set_phase('KILLING')
@@ -365,6 +382,7 @@ class ChildTeleop(Node):
     def set_phase(self, phase):
         self.phase = phase
         self.phase_start = time.monotonic()
+        self.stopping_since = self.last_fly = None
         self.get_logger().info(f'--- {phase}')
 
     def elapsed(self):
@@ -381,7 +399,7 @@ class ChildTeleop(Node):
             return
 
         if self.phase in STREAMING:
-            # E-LAND / KILL from the RViz panel or a firmware failsafe: hands off.
+            # E-LAND / KILL from the RViz panel or a failsafe: hands off.
             if self.state != 'mission':
                 self.get_logger().warn(f'{self.drone} left mission state ({self.state}): hands off until X')
                 return self.set_phase('IDLE')
@@ -392,11 +410,11 @@ class ChildTeleop(Node):
 
         getattr(self, 'phase_' + self.phase.lower())(now, dt)
 
-        if self.phase in STREAMING:
+        if self.phase in ('TAKEOFF', 'DOCKING'):     # FLYING publishes in fly()
             self.publish_setpoint()
 
     def phase_arming(self, now, dt):
-        # COMMAND_ARM only prepares the firmware (it starts streaming setpoints); PX4 is not armed yet.
+        # COMMAND_ARM only prepares child_link (it starts streaming setpoints); PX4 is not armed yet.
         result = self.check.poll()
 
         if result:
@@ -408,28 +426,63 @@ class ChildTeleop(Node):
             self.set_phase('IDLE')
 
     def phase_starting(self, now, dt):
-        # MISSION_START: the firmware switches PX4 to offboard, arms it and climbs.
+        # MISSION_START: child_link switches PX4 to offboard, arms it and climbs.
         result = self.check.poll()
 
         if result:
-            self.get_logger().info(f'Taking off: sticks live in {self.takeoff_time:.0f} s')
+            self.get_logger().info(f'Taking off: sticks live at '
+                                   f'{self.takeoff_height - self.takeoff_tolerance:.2f} m up')
             self.set_phase('TAKEOFF')
         elif result is False:
             self.land(f'{self.drone} did not start (state {self.state})')
 
     def phase_takeoff(self, now, dt):
-        # The firmware flies its own climb, then flies to our setpoint (the takeoff spot).
-        if self.elapsed() >= self.takeoff_time:
-            self.get_logger().info('Sticks live')
+        # child_link flies the climb (it ends its climb at the same height), then holds our
+        # setpoint over the takeoff spot.
+        there = self.position is not None and self.position[2] >= self.takeoff_height - self.takeoff_tolerance
+        if there or self.elapsed() >= self.takeoff_time:
+            self.get_logger().info(f'Sticks live, {self.elapsed():.1f} s after the start')
             self.set_phase('FLYING')
 
     def phase_flying(self, now, dt):
-        if self.position_time is None or now - self.position_time > self.telemetry_timeout:
-            self.get_logger().warn('Position telemetry stale: holding the setpoint', throttle_duration_sec=2.0)
-            return
+        # /joy usually got there first (on_joy); this keeps the stream going without it.
+        if self.last_fly is None or now - self.last_fly >= 0.5 / self.rate:
+            self.fly(now)
 
-        self.setpoint, self.setpoint_heading = move_setpoint(
-            self.setpoint, self.setpoint_heading, self.position, self.sticks(now), dt, self.limits)
+    def fly(self, now):
+        """The sticks set the velocity. Let go: brake, then hold where the drone stopped."""
+        dt = min(now - self.last_fly, 0.2) if self.last_fly is not None else 0.0
+        self.last_fly = now
+        sticks = self.sticks(now)
+        forward, right, up, yaw_right = sticks
+
+        problem = self.telemetry_problem()
+        if problem:
+            self.get_logger().warn(f'{problem}: stopping', throttle_duration_sec=2.0)
+            if self.setpoint is not None:
+                return self.publish_setpoint()
+            return self.publish_velocity((0.0, 0.0, 0.0, 0.0))
+
+        if forward or right or up:
+            self.setpoint = None
+            self.stopping_since = None
+            velocity = stick_velocity(sticks, self.heading, self.limits)
+            return self.publish_velocity(fence_velocity(velocity, self.position, self.limits))
+
+        if self.setpoint is None:
+            # Just let go: brake until it has (nearly) stopped, then hold there.
+            if self.stopping_since is None:
+                self.stopping_since = now
+            speed = self.speedometer.speed(now)
+            if (speed is None or speed > self.stop_speed) and now - self.stopping_since < self.stop_time:
+                return self.publish_velocity((0.0, 0.0, 0.0, yaw_right * self.yaw_rate))
+            self.setpoint = clamp_setpoint(self.position, self.limits)
+            self.setpoint_heading = self.heading
+            self.stopping_since = None
+
+        # Holding: the left stick still turns it.
+        self.setpoint_heading = wrap_angle(self.setpoint_heading + yaw_right * self.yaw_rate * dt)
+        self.publish_setpoint()
 
     def phase_docking(self, now, dt):
         if any(self.sticks(now)):
@@ -479,11 +532,16 @@ class ChildTeleop(Node):
 
         msg = PoseStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = 'px4_local_ned'   # firmware convention: x North, y East, z Up
+        msg.header.frame_id = 'px4_local_ned'   # child_link convention: x North, y East, z Up
         msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = float(north), float(east), float(up)
         o = msg.pose.orientation
         o.x, o.y, o.z, o.w = yaw_to_quaternion(self.setpoint_heading)
         self.control_pub.publish(msg)
+
+    def publish_velocity(self, velocity):
+        msg = Twist()
+        msg.linear.x, msg.linear.y, msg.linear.z, msg.angular.z = (float(v) for v in velocity)
+        self.velocity_pub.publish(msg)
 
     def on_interrupt(self):
         """Ctrl-C: if this node is flying the child, E-LAND it before exiting."""

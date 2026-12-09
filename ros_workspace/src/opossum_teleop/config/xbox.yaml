@@ -3,7 +3,7 @@
 child_teleop:
   ros__parameters:
     drone: drone_1             # drone_<drone_id> of child_link
-    rate: 10.0                 # Hz, setpoint stream
+    rate: 20.0                 # Hz, velocity / setpoint stream (each /joy message also goes out at once)
 
     # Controller. Indices are for joy's game_controller_node (started by the launch file):
     # its Xbox layout is the same over USB and Bluetooth. With joy_node instead, the right
@@ -20,17 +20,19 @@ child_teleop:
     joy_timeout: 0.5           # s without /joy: sticks count as centred
     joy_lost_land: 5.0         # s without /joy while flying: E-LAND (0.0 = never)
 
-    # Flight. Heights are local Up as on /drone_1/position; the firmware itself climbs to 1.5 m.
+    # Flight. Heights are local Up as on /drone_1/position; child_link itself climbs to 1.5 m.
     max_speed: 1.0             # m/s at full right stick
     climb_rate: 0.5            # m/s at full left stick
     yaw_rate_deg: 45.0         # deg/s at full left stick
-    max_lead: 1.0              # m the setpoint may run ahead of the drone: about the stopping distance
     max_distance: 5.0          # m from the takeoff spot, horizontal fence
     min_height: 0.5
     max_height: 3.0
     takeoff_height: 1.5        # held after takeoff until you move the sticks
-    takeoff_time: 7.0          # s for the firmware's own arm and climb; sticks are dead until then
-    telemetry_timeout: 1.0     # s: older position freezes the setpoint
+    takeoff_tolerance: 0.15    # m: sticks live once this close to takeoff_height
+    takeoff_time: 7.0          # s: sticks live by then even if the climb has not got there
+    stop_speed: 0.15           # m/s: sticks let go, the drone holds once it is this slow
+    stop_time: 1.5             # s: ... or after braking this long
+    telemetry_timeout: 1.0     # s: older position or heading stops the drone (zero velocity or hold)
 
     # Landing on the platform (Y), from reciever/cube_mission.py. Heights are above the local
     # Up read at takeoff. Any DockParams field in docking.py can be set here as dock_<field>.

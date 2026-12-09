@@ -14,7 +14,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import opossum_mavlink as relay_mod  # noqa: E402
-from opossum_mavlink import (COMMAND_LONG, HEARTBEAT, MAV_CMD_NAV_LAND, SYSTEM_TIME, TIMESYNC,  # noqa: E402
+from opossum_mavlink import (COMMAND_LONG, HEARTBEAT, MAV_CMD_NAV_LAND, SET_POSITION_TARGET_LOCAL_NED,  # noqa: E402
+                             SYSTEM_TIME, TIMESYNC,
                              GcsClock, Packer, Relay, crc_ok, decode, frame_header, split_frames)
 
 os.environ.setdefault('MAVLINK20', '1')
@@ -114,6 +115,24 @@ def test_pymavlink_frames_decode_here():
     assert frame_header(frame)[0] == 84 and crc_ok(frame)
 
 
+@needs_pymavlink
+def test_stopped_setpoint_matches_pymavlink():
+    mav = mavlink2.MAVLink(None, srcSystem=42, srcComponent=200)
+    sent = mav.set_position_target_local_ned_encode(
+        1234, 1, 1, 1, 0x5C7, 0, 0, 0, 1.5, -0.5, 0.25, 0, 0, 0, 0, 0.4).pack(mav)
+    (frame,) = split_frames(bytearray(sent))
+    fields = decode(SET_POSITION_TARGET_LOCAL_NED, frame_header(frame)[3])
+    assert fields[0] == 1234 and fields[4:7] == (1.5, -0.5, 0.25) and fields[12:] == (0x5C7, 1, 1, 1)
+    assert fields[11] == pytest.approx(0.4)
+    (held,) = mavlink2.MAVLink(None).parse_buffer(relay_mod.stopped_setpoint(frame, Packer(42, 200)))
+    assert (held.vx, held.vy, held.vz, held.yaw_rate) == (0, 0, 0, 0)
+    assert (held.type_mask, held.time_boot_ms, held.target_system) == (0x5C7, 1234, 1)
+
+    position = mav.set_position_target_local_ned_encode(0, 1, 1, 1, 0xFF8, 1, 2, -3, 0, 0, 0, 0, 0, 0, 0, 0).pack(mav)
+    (frame,) = split_frames(bytearray(position))
+    assert relay_mod.stopped_setpoint(frame, Packer(42, 200)) is frame     # repeated as it is
+
+
 def test_split_frames_skips_junk_and_keeps_partial_frames():
     a = Packer(1, 1).pack(SYSTEM_TIME, 5, 6)
     b = Packer(1, 1).pack(TIMESYNC, 0, 7, 1, 1)
@@ -199,6 +218,23 @@ def test_short_dropout_repeats_the_last_setpoint():
     for ms in range(250, 2000, 50):
         r.watchdog_step(ms * 1_000_000)
     assert len(r.ser.written) == 35 and set(r.ser.written) == {setpoint}
+
+
+def test_dropout_stops_a_velocity_setpoint():
+    # Velocity and yaw rate (the teleop's sticks): repeated at zero velocity, so the drone
+    # brakes and hovers instead of flying on.
+    r = make_relay(link_timeout=2.0)
+    r.from_px4(heartbeat(PX4_OFFBOARD, True), 0)
+    payload = struct.pack('<I11fHBBB', 7, 0, 0, 0, 1.0, -0.5, 0.2, 0, 0, 0, 0, 0.3, 0x5C7, 1, 1, 1)
+    sent = Packer(42, 200).pack(SET_POSITION_TARGET_LOCAL_NED, *struct.unpack('<I11fHBBB', payload))
+    r.from_gcs(sent, 0)
+    for ms in range(250, 500, 50):
+        r.watchdog_step(ms * 1_000_000)
+    held = r.ser.frames()
+    assert len(held) == 5 and all(crc_ok(f) for f in held)
+    fields = decode(SET_POSITION_TARGET_LOCAL_NED, frame_header(held[0])[3])
+    assert fields[0] == 7 and fields[12] == 0x5C7                # same time and type_mask
+    assert fields[4:7] == (0.0, 0.0, 0.0) and fields[11] == 0.0  # stopped
 
 
 def test_link_loss_lands_once_per_second():

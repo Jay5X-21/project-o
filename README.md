@@ -221,6 +221,7 @@ MAVLink to PX4 through the child's Raspberry Pi, which also streams its camera
 |---|---|---|
 | GCS → drone | `/gcs/<d>/command` | `std_msgs/String` (`COMMAND_ARM`, `COMMAND_MISSION_START`, `COMMAND_ELAND`, ...) |
 | GCS → drone | `/gcs/<d>/control` | `geometry_msgs/PoseStamped`, setpoint N, E, Up + yaw |
+| GCS → child | `/gcs/<d>/velocity` | `geometry_msgs/Twist`, velocity N, E, Up + yaw rate (child_teleop's sticks) |
 | GCS → parent | `/gcs/drone_1/latch` | `std_msgs/Bool`, `true` = servo locked (republished at 10 Hz) |
 | drone → GCS | `/<d>/state`, `/<d>/position`, `/<d>/attitude` | see tables below |
 | drone → GCS | `/<d>/camera/.../image_raw` + `camera_info` | `sensor_msgs/Image` (or `CompressedImage`), `CameraInfo` (topic names in `gcs.yaml`) |
@@ -245,7 +246,7 @@ ESP32 boards (a C6 running micro-ROS and an S3 camera); their old firmware is st
 On the GCS, start the child's link (it replaces the micro-ROS agent) and the camera bridge:
 
 ```bash
-python3 -m pip install --user pymavlink    # once
+python3 -m pip install --user pymavlink onnxruntime "numpy<2"   # once; numpy<2 keeps ROS's OpenCV and cv_bridge working
 ros2 run child_link child_link             # /gcs/drone_1/... and /drone_1/... <-> MAVLink, UDP 14550
 ros2 launch opossum_gcs vision.launch.py   # camera_bridge (UDP 5600) + child_vision + child_slam
 ```
@@ -297,6 +298,7 @@ Subscribers are best effort. Publishers are reliable, except `/position`, which 
 | `/gcs/drone_1/command` | `std_msgs/msg/String` | Flight-state and mission commands |
 | `/gcs/drone_1/config` | `std_msgs/msg/String` | Select the flight control source |
 | `/gcs/drone_1/control` | `geometry_msgs/msg/PoseStamped` | Position setpoint and optional yaw |
+| `/gcs/drone_1/velocity` | `geometry_msgs/msg/Twist` | Velocity and yaw rate setpoint (in flight only) |
 
 #### `/gcs/drone_1/command`
 
@@ -351,6 +353,21 @@ Example:
 ```bash
 ros2 topic pub -r 10 /gcs/drone_1/control geometry_msgs/msg/PoseStamped \
   "{header: {frame_id: 'map'}, pose: {position: {x: 0.0, y: 0.0, z: 1.5}, orientation: {x: 0.0, y: 0.0, z: 0.0, w: 1.0}}}"
+```
+
+#### `/gcs/drone_1/velocity`
+
+A velocity setpoint, in the same local frame:
+
+- `linear.x`, `linear.y`: North and East velocity in metres per second
+- `linear.z`: vertical velocity in metres per second, positive upward
+- `angular.z`: yaw rate in radians per second, positive clockwise (like PX4 yaw)
+
+`child_link` uses it only in a mission after the climb. There it sends each message to PX4 at once, without waiting for the 20 Hz tick, and repeats the latest one at 20 Hz while it is fresh. A message older than 0.3 s (`velocity_timeout`) is stale: the drone then holds the position and yaw it has at that moment. When both `/control` and `/velocity` are being sent, the newer message counts. `child_teleop` flies the child this way; the coordinator still uses `/control`.
+
+```bash
+ros2 topic pub -r 20 /gcs/drone_1/velocity geometry_msgs/msg/Twist \
+  "{linear: {x: 0.3, y: 0.0, z: 0.0}, angular: {z: 0.0}}"
 ```
 
 ### Drone-to-GCS Publishers

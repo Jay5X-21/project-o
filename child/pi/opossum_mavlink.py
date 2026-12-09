@@ -9,7 +9,8 @@ when Wi-Fi does not:
 
 Link-loss failsafe
     If the GCS goes quiet while it was streaming setpoints, the last setpoint is repeated
-    at 20 Hz, so a short Wi-Fi dropout does not throw PX4 out of offboard. If the GCS is
+    at 20 Hz (a velocity setpoint at zero velocity: the drone brakes and hovers), so a short
+    Wi-Fi dropout does not throw PX4 out of offboard. If the GCS is
     still quiet after --link-timeout (2 s, like the C6's watchdog), PX4 is told to land
     (MAV_CMD_NAV_LAND). It is not told if a pilot is flying it in a manual mode, or if it
     is already landing or returning.
@@ -23,7 +24,7 @@ Time sync
 Everything else passes through unchanged. Only the configured GCS address can talk to PX4.
 
     python3 opossum_mavlink.py --gcs 172.20.10.4                  # /dev/serial0 at 115200
-    python3 opossum_mavlink.py --gcs 172.20.10.4 --baud 921600    # must match PX4's SER_TEL2_BAUD
+    python3 opossum_mavlink.py --gcs 172.20.10.4 --baud 921600    # must match PX4's SER_TEL1_BAUD
 
 Needs only python3-serial (no pymavlink): the few messages it reads or writes are packed here.
 """
@@ -59,9 +60,14 @@ LAYOUT = {
     COMMAND_LONG: struct.Struct('<7fHBBB'),
     # tc1, ts1, target_system, target_component
     TIMESYNC: struct.Struct('<qqBB'),
+    # time_boot_ms, x, y, z, vx, vy, vz, afx, afy, afz, yaw, yaw_rate, type_mask,
+    # target_system, target_component, coordinate_frame
+    SET_POSITION_TARGET_LOCAL_NED: struct.Struct('<I11fHBBB'),
 }
 
 MAV_CMD_NAV_LAND = 21
+IGNORE_VELOCITY = 0x038             # SET_POSITION_TARGET_LOCAL_NED type_mask: vx, vy, vz unused
+IGNORE_YAW_RATE = 0x800             # ... yaw_rate unused
 MAV_MODE_FLAG_SAFETY_ARMED = 0x80
 MAV_AUTOPILOT_INVALID = 8
 
@@ -151,6 +157,20 @@ def decode(msgid, payload):
     return layout.unpack(bytes(payload[:layout.size]).ljust(layout.size, b'\0'))
 
 
+def stopped_setpoint(frame, packer):
+    """The setpoint to repeat while the GCS is quiet. A position setpoint is repeated as it
+    is: the drone holds there. A velocity setpoint would keep the drone moving, so it is
+    repeated with its velocities and yaw rate zeroed: the drone brakes and hovers."""
+    _, _, _, payload = frame_header(frame)
+    fields = list(decode(SET_POSITION_TARGET_LOCAL_NED, payload))
+    type_mask = fields[12]
+    if type_mask & IGNORE_VELOCITY == IGNORE_VELOCITY and type_mask & IGNORE_YAW_RATE:
+        return frame
+    fields[4:7] = (0.0, 0.0, 0.0)
+    fields[11] = 0.0
+    return packer.pack(SET_POSITION_TARGET_LOCAL_NED, *fields)
+
+
 class Packer:
     """Packs MAVLink 2 frames from one system/component."""
 
@@ -230,6 +250,7 @@ class Relay:
         self.setpoint = None            # its last SET_POSITION_TARGET_LOCAL_NED frame
         self.setpoint_ns = 0
         self.holding = False
+        self.hold_frame = None          # what is repeated while holding (stopped_setpoint)
         self.last_hold_ns = 0
         self.last_land_ns = None
 
@@ -343,9 +364,11 @@ class Relay:
             streaming = self.setpoint is not None and self.gcs_rx_ns - self.setpoint_ns < SETPOINT_FRESH_NS
             if streaming and now - self.last_hold_ns >= HOLD_PERIOD_NS:
                 if not self.holding:
-                    log.warning('GCS quiet: repeating its last setpoint')
+                    self.hold_frame = stopped_setpoint(self.setpoint, self.packer)
+                    log.warning('GCS quiet: repeating its last setpoint%s',
+                                '' if self.hold_frame is self.setpoint else ' at zero velocity')
                     self.holding = True
-                self.write_px4(self.setpoint)
+                self.write_px4(self.hold_frame)
                 self.last_hold_ns = now
                 self.stats['held'] += 1
             return
@@ -400,7 +423,7 @@ def main():
     ap.add_argument('--gcs-port', type=int, default=GCS_PORT, help='child_link UDP port (default %(default)s)')
     ap.add_argument('--port', type=int, default=LOCAL_PORT, help='local UDP port (default %(default)s)')
     ap.add_argument('--serial', default='/dev/serial0', help='PX4 TELEM port (default %(default)s)')
-    ap.add_argument('--baud', type=int, default=115200, help="PX4's SER_TEL2_BAUD (default %(default)s)")
+    ap.add_argument('--baud', type=int, default=115200, help="PX4's SER_TEL1_BAUD (TELEM1) (default %(default)s)")
     ap.add_argument('--link-timeout', type=float, default=2.0,
                     help='s of GCS silence before PX4 is told to land (default %(default)s)')
     ap.add_argument('--no-failsafe', action='store_true', help='never land on link loss')
@@ -436,8 +459,8 @@ def main():
             relay.watchdog_step(now)
             silent_since = relay.px4_rx_ns or start
             if now - silent_since > PX4_SILENT_NS and not warned_silent:
-                log.warning('nothing from PX4 on %s at %d baud: check the wiring (Pi TX to PX4 RX), '
-                            "and PX4's MAV_1_CONFIG and SER_TEL2_BAUD", args.serial, args.baud)
+                log.warning('nothing from PX4 on %s at %d baud: check the wiring (Pi TX to PX4 RX: try '
+                            "swapping pins 8 and 10), and PX4's MAV_0_CONFIG and SER_TEL1_BAUD", args.serial, args.baud)
                 warned_silent = True
             elif now - silent_since <= PX4_SILENT_NS:
                 warned_silent = False

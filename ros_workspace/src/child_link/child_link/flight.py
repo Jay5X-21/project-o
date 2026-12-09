@@ -5,6 +5,8 @@ No ROS and no MAVLink here. FlightLogic takes the GCS's commands and the time, a
 what to send to PX4 as actions, so it can be tested on its own (test/test_flight.py):
 
     ('setpoint', x, y, z_ned, yaw)   SET_POSITION_TARGET_LOCAL_NED; yaw None = position only
+    ('velocity', vx, vy, vz, yaw_rate)   SET_POSITION_TARGET_LOCAL_NED: velocity (NED, m/s) and
+                                     yaw rate (rad/s, clockwise)
     ('mode', custom_mode)            SET_MODE (PX4_MODE_OFFBOARD or PX4_MODE_STABILIZED)
     ('arm', True | False)            MAV_CMD_COMPONENT_ARM_DISARM
     ('kill',)                        MAV_CMD_COMPONENT_ARM_DISARM, force (motors off in flight)
@@ -15,8 +17,11 @@ States, as published on /drone_<ID>/state:
     armed           COMMAND_ARM: home captured; setpoints stream at home, 0.1 m up, so PX4 will
                     accept offboard. PX4 itself is not armed yet.
     mission         COMMAND_MISSION_START: 1 s more of that stream, offboard, 0.5 s, PX4 armed,
-                    5 s climb to takeoff_height over home, then /control setpoints (with yaw)
-                    at 20 Hz for up to 15 min, then it lands
+                    climb to takeoff_height over home (5 s, or until it is there), then the
+                    GCS flies it for up to 15 min, then it lands. The GCS sends either
+                    /control setpoints (position and yaw, streamed at 20 Hz) or /velocity
+                    (sent on arrival, and at 20 Hz while fresh); the newer of the two counts.
+                    If /velocity stops for velocity_timeout, the drone holds where it is.
     returning_home  COMMAND_RETURN_HOME: 5 s over home at takeoff_height, then it lands
     landing         PX4 land mode; disarm is sent and the state goes disarmed after 5 s
     killed          COMMAND_KILL: motors cut
@@ -48,7 +53,9 @@ class FlightParams:
     ground_height: float = 0.1      # m local Up streamed before take-off
     prestream_time: float = 1.0     # s of setpoints before offboard is requested
     offboard_time: float = 0.5      # s of setpoints in offboard before arming
-    climb_time: float = 5.0         # s to reach takeoff_height (MISSION_TAKEOFF_WAIT_MS)
+    climb_time: float = 5.0         # s to reach takeoff_height (MISSION_TAKEOFF_WAIT_MS) at most
+    climb_tolerance: float = 0.15   # m below takeoff_height that counts as there: the climb ends
+    velocity_timeout: float = 0.3   # s: an older /velocity is stale, and the drone holds where it is
     max_mission_time: float = 900.0     # s following setpoints before it lands by itself
     return_time: float = 5.0        # s over home before landing on COMMAND_RETURN_HOME
     land_time: float = 5.0          # s from the land command to disarm (MISSION_LAND_DESCEND_MS)
@@ -64,7 +71,11 @@ class FlightLogic:
         self.phase_start = 0.0
         self.home = (0.0, 0.0)              # N, E captured on COMMAND_ARM
         self.position = None                # latest PX4 local position (N, E, Up)
+        self.yaw = None                     # latest PX4 yaw (rad, clockwise from North)
         self.setpoint = None                # latest /control setpoint (N, E, Up, yaw)
+        self.setpoint_time = None
+        self.velocity_cmd = None            # latest /velocity (vN, vE, vUp, yaw_rate)
+        self.velocity_time = None
         self.gcs_control = False            # CONFIG_SOURCE_GCS
 
     # GCS inputs
@@ -94,7 +105,8 @@ class FlightLogic:
             if self.state not in (ARMED, RETURNING_HOME):
                 self.log('warn', f'mission blocked in state {self.state}')
                 return []
-            self.setpoint = None            # nothing carried over from an earlier mission
+            self.setpoint = self.velocity_cmd = None    # nothing carried over from an earlier mission
+            self.setpoint_time = self.velocity_time = None
             self._enter(MISSION, now, PRESTREAM)
             return []
 
@@ -131,8 +143,18 @@ class FlightLogic:
         """One /gcs/<drone>/control setpoint. Used at the next tick, or sent at once when the
         GCS has control (CONFIG_SOURCE_GCS) and the drone is armed."""
         self.setpoint = (north, east, up, yaw)
+        self.setpoint_time = now
         if self.gcs_control and self.state == ARMED:
             return [('setpoint', north, east, -up, None)]
+        return []
+
+    def velocity(self, v_north, v_east, v_up, yaw_rate, now):
+        """One /gcs/<drone>/velocity command: sent at once while the GCS flies the drone (after
+        the climb). Ignored before that, and in any other state."""
+        self.velocity_cmd = (v_north, v_east, v_up, yaw_rate)
+        self.velocity_time = now
+        if self.state == MISSION and self.phase == FOLLOW:
+            return [('velocity', v_north, v_east, -v_up, yaw_rate)]
         return []
 
     def eland(self, now):
@@ -172,13 +194,26 @@ class FlightLogic:
                 self._phase(CLIMB, now)
                 return [('arm', True), cruise]
             if self.phase == CLIMB:
-                if t < self.p.climb_time:
+                there = (self.position is not None
+                         and self.position[2] >= self.p.takeoff_height - self.p.climb_tolerance)
+                if t < self.p.climb_time and not there:
                     return [cruise]
                 self._phase(FOLLOW, now)
                 t = 0.0
             if t >= self.p.max_mission_time:
                 self.log('warn', f'mission over {self.p.max_mission_time:.0f} s: landing')
                 return self.eland(now)
+            if self._velocity_is_newest():
+                if now - self.velocity_time <= self.p.velocity_timeout:
+                    v_north, v_east, v_up, yaw_rate = self.velocity_cmd
+                    return [('velocity', v_north, v_east, -v_up, yaw_rate)]
+                if self.position is None:
+                    return [('velocity', 0.0, 0.0, 0.0, 0.0)]       # brake; hold once it is known
+                # The velocity commands stopped: hold where it is.
+                self.setpoint = (*self.position, self.yaw)
+                self.setpoint_time = now
+                self.log('warn', 'velocity commands stopped: holding at N %.2f E %.2f Up %.2f'
+                         % self.position)
             if self.setpoint is None:
                 return [('setpoint', home_n, home_e, -self.p.takeoff_height, 0.0)]
             north, east, up, yaw = self.setpoint
@@ -194,6 +229,11 @@ class FlightLogic:
             return [('arm', False)]
 
         return []
+
+    def _velocity_is_newest(self):
+        if self.velocity_time is None:
+            return False
+        return self.setpoint_time is None or self.velocity_time > self.setpoint_time
 
     def _enter(self, state, now, phase=None):
         if state != self.state:

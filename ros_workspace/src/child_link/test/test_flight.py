@@ -182,3 +182,68 @@ def test_unknown_command_is_logged():
     logic = FlightLogic(log=lambda level, text: logged.append((level, text)))
     assert logic.command('COMMAND_FLIP', 0.0) == []
     assert logged and logged[-1][0] == 'warn'
+
+
+def following_logic():
+    """A mission past its climb: the GCS flies the drone."""
+    logic = armed_logic()
+    logic.command('COMMAND_MISSION_START', 0.0)
+    t, _ = run(logic, 0.0, 7.0)
+    logic.position = (2.0, -1.0, 1.5)
+    logic.yaw = 0.25
+    return logic, t
+
+
+def test_climb_ends_once_the_drone_is_there():
+    logic = armed_logic()
+    logic.command('COMMAND_MISSION_START', 0.0)
+    t, _ = run(logic, 0.0, 2.0)                           # armed, climbing
+    logic.velocity(1.0, 0.0, 0.0, 0.0, t)
+    assert logic.tick(t)[0] == ('setpoint', 2.0, -1.0, -1.5, None)    # still climbing: ignored
+    logic.position = (2.0, -1.0, 1.36)                    # within climb_tolerance of 1.5 m
+    assert logic.velocity(1.0, 0.0, 0.0, 0.0, t) == []    # the climb ends at the next tick
+    assert logic.tick(t + DT) == [('velocity', 1.0, 0.0, -0.0, 0.0)]
+
+
+def test_velocity_goes_out_at_once_and_streams_while_fresh():
+    logic, t = following_logic()
+    assert logic.velocity(0.5, -0.2, 0.3, 0.1, t) == [('velocity', 0.5, -0.2, -0.3, 0.1)]
+    _, actions = run(logic, t, 0.25)                      # fresh for velocity_timeout (0.3 s)
+    assert actions == [('velocity', 0.5, -0.2, -0.3, 0.1)] * 5
+
+
+def test_stale_velocity_holds_where_the_drone_is():
+    logic, t = following_logic()
+    logic.velocity(1.0, 0.0, 0.0, 0.0, t)
+    logic.position = (3.1, -0.9, 1.6)                     # where it got to
+    _, actions = run(logic, t, 0.5)
+    assert actions[-1] == ('setpoint', 3.1, -0.9, -1.6, 0.25)   # held there, heading kept
+    assert ('setpoint', 2.0, -1.0, -1.5, 0.0) not in actions    # never pulled back home
+
+
+def test_the_newer_of_control_and_velocity_counts():
+    logic, t = following_logic()
+    logic.velocity(1.0, 0.0, 0.0, 0.0, t)
+    logic.control(4.0, 1.0, 2.0, 0.5, t + 0.1)            # e.g. the teleop's hold
+    assert logic.tick(t + 0.15) == [('setpoint', 4.0, 1.0, -2.0, 0.5)]
+    logic.velocity(0.0, 1.0, 0.0, 0.0, t + 0.2)
+    assert logic.tick(t + 0.25) == [('velocity', 0.0, 1.0, -0.0, 0.0)]
+
+
+def test_velocity_is_ignored_unless_the_gcs_is_flying():
+    logic = armed_logic()
+    assert logic.velocity(1.0, 0.0, 0.0, 0.0, 0.1) == []
+    assert logic.tick(0.15) == [('setpoint', 2.0, -1.0, -0.1, None)]   # armed: ground stream
+    logic, t = following_logic()
+    logic.velocity(1.0, 0.0, 0.0, 0.0, t)
+    logic.command('COMMAND_ELAND', t)
+    assert logic.velocity(1.0, 0.0, 0.0, 0.0, t) == []
+    assert 'velocity' not in kinds(run(logic, t, 1.0)[1])
+
+
+def test_mission_start_clears_an_old_velocity():
+    logic, t = following_logic()
+    logic.velocity(1.0, 0.0, 0.0, 0.0, t)
+    logic.command('COMMAND_RETURN_HOME', t)
+    logic.command('COMMAND_MISSION_START', t)
+    assert logic.velocity_cmd is None and logic.velocity_time is None
