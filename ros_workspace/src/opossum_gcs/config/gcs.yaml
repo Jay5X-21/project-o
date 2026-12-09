@@ -171,7 +171,11 @@ child_vision:
     # ball should appear at the child's height (the ball is one solid colour). Assumes nothing
     # else in view is that round. Once the camera streams colour: ball_detection: colour, plus
     # the colour settings from parent_vision.
+    # Or ball_detection: yolo, a model trained on the ball seen from above (tools/ball_yolo,
+    # put the .onnx in this config folder). Uses ball_size_tolerance too.
     ball_detection: shape
+    ball_model: ball_yolo.onnx        # yolo: model file, relative to this config folder
+    ball_confidence: 0.4              # yolo: 0-1; raise it if it sees balls that aren't there
     ball_circularity: 0.85            # 4 pi area / perimeter^2: disc 1.0, square 0.785; lower if the ball is missed
     ball_size_tolerance: 1.5          # blob radius within 1.5x of the ball's at that distance
     ball_diameter: 0.22               # size 5 soccer ball (size 4: 0.205, size 3: 0.19)
