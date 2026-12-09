@@ -22,6 +22,8 @@ Ball, by ball_detection (see ball.py):
     colour  the biggest pink blob (the parent's colour RealSense)
     shape   a round blob of the size the ball should appear at the drone's height (the
             child's greyscale camera; the ball is one solid colour, nothing else that round)
+    yolo    a YOLO model trained on the ball seen from above (child's greyscale camera,
+            tools/ball_yolo), most confident detection of a plausible size
 Its position is where the camera ray through its centre meets the plane of the ball's
 centre: ground_height is the ground's Up in the drone's local frame, so the drone's
 height must be right.
@@ -77,10 +79,11 @@ class VisionNode(Node):
         self.target_id = p('target_marker_id', 10).value
         self.target_size = p('target_marker_size', 0.05).value
 
-        # Ball: 'colour' (biggest pink blob), 'shape' (ball-sized circle, grey is fine) or 'off'
+        # Ball: 'colour' (biggest pink blob), 'shape' (ball-sized circle, grey is fine),
+        # 'yolo' (trained model, grey is fine) or 'off'
         self.ball_detection = p('ball_detection', 'colour').value
-        if self.ball_detection not in ('colour', 'shape', 'off'):
-            raise ValueError(f"ball_detection must be colour, shape or off, got {self.ball_detection!r}")
+        if self.ball_detection not in ('colour', 'shape', 'yolo', 'off'):
+            raise ValueError(f"ball_detection must be colour, shape, yolo or off, got {self.ball_detection!r}")
         # colour: tune with tools/ball_test.py
         hue_range = p('ball_hue_range', [140, 175]).value          # OpenCV hue 0-180; low > high wraps through red
         min_saturation = p('ball_min_saturation', 80).value       # 0-255
@@ -89,6 +92,10 @@ class VisionNode(Node):
         # shape
         circularity = p('ball_circularity', 0.85).value           # 4 pi area / perimeter^2: disc 1, square 0.785
         self.size_tolerance = p('ball_size_tolerance', 1.5).value # circle radius within this factor of the ball's
+        # yolo: ONNX model from tools/ball_yolo/train.py (relative paths: this package's config folder)
+        ball_model = p('ball_model', 'ball_yolo_purple.onnx').value
+        ball_confidence = p('ball_confidence', 0.4).value         # 0-1; raise if it sees balls that aren't there
+        ball_model_size = p('ball_model_size', 0).value           # export size; 0 = read it from the model
         # both
         self.ball_radius = p('ball_diameter', 0.22).value / 2.0   # size 5 soccer ball
         self.ground_height = p('ground_height', 0.0).value        # Up of the ground in the drone's local frame
@@ -102,6 +109,12 @@ class VisionNode(Node):
         self.detector = aruco.ArucoDetector(dictionary)
         self.pink_detector = ball.PinkDetector(hue_range, min_saturation, min_value, min_area)
         self.circle_detector = ball.CircleDetector(circularity)
+        self.yolo_detector = None
+        if self.ball_detection == 'yolo':
+            if not os.path.isabs(ball_model):
+                ball_model = os.path.join(get_package_share_directory('opossum_gcs'), 'config', ball_model)
+            self.yolo_detector = ball.YoloDetector(ball_model, ball_confidence, ball_model_size or None)
+            self.get_logger().info(f'Ball model {ball_model} ({self.yolo_detector.size} px input)')
         self.layout = aruco.add_side_markers(
             aruco.platform_layout(platform_ids, platform_offset, platform_size, platform_rotations),
             side_ids, side_offset, side_size, side_rotations)
@@ -257,7 +270,8 @@ class VisionNode(Node):
                 farthest = self.max_range if corner is None else max(farthest, float(np.linalg.norm(corner - camera)))
             near = ball.expected_radius_px(self.K, self.ball_radius, height)
             far = ball.expected_radius_px(self.K, self.ball_radius, farthest)
-            blobs = candidates = self.circle_detector.detect(
+            detector = self.yolo_detector if self.ball_detection == 'yolo' else self.circle_detector
+            blobs = candidates = detector.detect(
                 gray, far / self.size_tolerance, near * self.size_tolerance)
 
         for blob in candidates:
@@ -269,7 +283,7 @@ class VisionNode(Node):
             distance = float(np.linalg.norm(center - camera))
             size = blob.radius / ball.expected_radius_px(self.K, self.ball_radius, distance)
 
-            if self.ball_detection == 'shape' and not 1.0 / self.size_tolerance <= size <= self.size_tolerance:
+            if self.ball_detection in ('shape', 'yolo') and not 1.0 / self.size_tolerance <= size <= self.size_tolerance:
                 self.get_logger().info(f'circle at {distance:.1f} m is {size:.1f}x the size of the ball: ignored',
                                        throttle_duration_sec=2.0)
                 continue
