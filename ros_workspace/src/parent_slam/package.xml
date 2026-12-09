@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>parent_slam</name>
+  <version>0.1.0</version>
+  <description>Ground reconstruction on the parent's Jetson: the child's ground SLAM on the RealSense, one mosaic saved per flight.</description>
+  <maintainer email="elind1@berkeley.edu">Eric Lind</maintainer>
+  <license>UNLICENSED</license>
+
+  <buildtool_depend>ament_python</buildtool_depend>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>opossum_gcs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>mavros_msgs</exec_depend>
+  <exec_depend>geographic_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

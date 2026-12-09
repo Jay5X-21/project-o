@@ -40,6 +40,8 @@ execute setpoints and stream telemetry and images.
     │   │       ├── drone.py             # DroneLink (drone API client) + Manhattan routing
     │   │       ├── aruco.py             # detection, single-marker and platform PnP
     │   │       └── geometry.py          # camera/body/local frame math
+    │   ├── parent_slam/         # on the parent's Jetson: the same ground SLAM on its RealSense,
+    │   │                        #   one ground mosaic saved per flight (parent_slam/README.md)
     │   └── lab6_capture/        # ROS node that captures calibration images
     └── tools/
         ├── calibration/         # offline camera calibration scripts (not a ROS package)
