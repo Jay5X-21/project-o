@@ -12,6 +12,9 @@ OV2640/OV3660 ──hardware JPEG──► 3 PSRAM buffers ──UDP──► ca
                                                                              /drone_1/camera/camera_info
 ```
 
+A GC0308 module has no JPEG encoder: it sends raw YUV (Y8 for grayscale) into PSRAM, and an
+encoder task on core 1 (`esp_new_jpeg`) makes the JPEGs, again always from the newest frame.
+
 ## Setup
 
 ```bash
@@ -65,7 +68,7 @@ The serial log prints one line a second:
 I (12345) stream: 24.9/25.0 fps |  5.80 Mbit/s |  28 KB/frame | q 11 | rssi -54 | stall  0% | aborted 0 | cam fail 0
 ```
 
-The first number is frames sent; the second is the sensor's rate.
+The first number is frames sent; the second is the sensor's rate (with a GC0308, the encoder's).
 
 ## Tuning
 
@@ -75,6 +78,8 @@ The first number is frames sent; the second is the sensor's rate.
 - **Less motion blur:** lower *Flicker cycles per exposure* (2 = 16.7 ms, 1 = 8.3 ms).
   The image gets noisier, and any leftover banding is easier to see.
 - **Higher frame rate:** QVGA or CIF runs the OV2640 at ~50 fps. HVGA, VGA and SVGA top out at ~25 fps.
+  A GC0308 has no JPEG encoder, so the ESP32 encodes each frame and that sets the rate:
+  70-80 ms per VGA colour frame, 10-12 fps (the boot log prints it). Grayscale or a smaller size is faster.
   A 24 MHz XCLK gives ~20% more on any size, but may add artifacts.
 - **More quality per bit:** enable *Grayscale JPEG*. ArUco only needs luma.
 - **Image upside down or mirrored:** toggle *Flip vertically* / *Mirror horizontally*.

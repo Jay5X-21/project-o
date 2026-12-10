@@ -13,7 +13,7 @@
  *   /drone_{ID}/attitude           geometry_msgs/Vector3   — roll, pitch, yaw (rad), 10 Hz
  *   /drone_{ID}/velocity           geometry_msgs/Vector3   — NED velocity (m/s), 10 Hz
  *
- * MAVLink → PX4 (UART1 57600):
+ * MAVLink → PX4 (UART1 115200 8N1; XIAO D6/GPIO16 = TX, D7/GPIO17 = RX):
  *   Heartbeat,
  *   COMPONENT_ARM_DISARM, SET_MODE,
  *   SET_POSITION_TARGET_LOCAL_NED,
@@ -59,6 +59,7 @@
 #include <rclc/rclc.h>
 
 #include "esp_netif.h"
+#include "esp_wifi.h"
 
 #ifdef CONFIG_MICRO_ROS_ESP_XRCE_DDS_MIDDLEWARE
 #include <rmw_microros/rmw_microros.h>
@@ -169,6 +170,15 @@ static volatile int8_t battery_remaining_pct = -1;
  * Used to capture the local origin when COMMAND_ARM is received. */
 static volatile float px4_pos_x = 0.0f, px4_pos_y = 0.0f, px4_pos_z = 0.0f;
 static volatile bool  px4_pos_valid = false;
+
+/* FC link diagnostics, shown on the serial status line.
+ * 0 bytes          → wiring / pins / PX4 port not enabled
+ * bytes, 0 msgs    → baud mismatch (or noise; see drop count)
+ * HB:OK, POS:WAIT  → link fine, PX4 has no position estimate yet */
+static volatile uint32_t mav_rx_bytes = 0;
+static volatile uint32_t mav_rx_msgs  = 0;
+static volatile uint32_t mav_rx_drops = 0;
+static volatile int64_t  mav_last_hb_ms = -1;
 
 /* Mission setpoint from /gcs/drone_{ID}/control (positive-up Z, yaw in radians) */
 static volatile float setpoint_x = 0.0f, setpoint_y = 0.0f, setpoint_z = 1.5f;
@@ -808,9 +818,15 @@ static void mavlink_rx_task_fn(void *arg)
         /* Block up to 100 ms for a byte; loop keeps the task alive when idle */
         int n = uart_read_bytes(UART_NUM_1, &byte, 1, pdMS_TO_TICKS(100));
         if (n <= 0) continue;
+        mav_rx_bytes++;
 
-        if (mavlink_parse_char(MAVLINK_COMM_0, byte, &rx_msg, &rx_status)) {
-            if (rx_msg.msgid == MAVLINK_MSG_ID_BATTERY_STATUS) {
+        uint8_t got = mavlink_parse_char(MAVLINK_COMM_0, byte, &rx_msg, &rx_status);
+        mav_rx_drops += rx_status.packet_rx_drop_count;  /* per-call count, not cumulative */
+        if (got) {
+            mav_rx_msgs++;
+            if (rx_msg.msgid == MAVLINK_MSG_ID_HEARTBEAT && rx_msg.sysid == PX4_SYSID) {
+                mav_last_hb_ms = now_ms();
+            } else if (rx_msg.msgid == MAVLINK_MSG_ID_BATTERY_STATUS) {
                 mavlink_battery_status_t bat;
                 mavlink_msg_battery_status_decode(&rx_msg, &bat);
                 battery_remaining_pct = bat.battery_remaining;
@@ -881,7 +897,7 @@ static void micro_ros_task(void *arg)
     RCCHECK(rclc_publisher_init_default(&publisher_battery, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int8), topic_battery));
 
-    RCCHECK(rclc_publisher_init_default(&publisher_attitude, &node,
+    RCCHECK(rclc_publisher_init_best_effort(&publisher_attitude, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Vector3), topic_attitude));
 
     /* Best effort: see TELEMETRY_PERIOD_MS */
@@ -1014,6 +1030,12 @@ void app_main(void)
     /* Initialize the network before starting micro-ROS. */
 #if defined(CONFIG_MICRO_ROS_ESP_NETIF_WLAN) || defined(CONFIG_MICRO_ROS_ESP_NETIF_ENET)
     ESP_ERROR_CHECK(uros_network_interface_initialize());
+#if defined(CONFIG_MICRO_ROS_ESP_NETIF_WLAN)
+    /* Default STA modem-sleep holds inbound packets until the next DTIM
+     * beacon (often 100–300 ms), which alone exceeds C2_PING_TIMEOUT_MS
+     * and trips the watchdog. The radio is negligible next to the motors. */
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+#endif
     set_device_hostname_from_drone_id();
     /* Keep DHCP enabled. The phone hotspot assigns the ESP32 its IP,
      * gateway and netmask automatically. */
@@ -1085,10 +1107,15 @@ void app_main(void)
             mav_request_message_rate(MAVLINK_MSG_ID_LOCAL_POSITION_NED,
                                      1000.0f / TELEMETRY_PERIOD_MS);
         }
-        printf("\r|STATE:%-14s|BAT:%3d%%|PX4_POS:%s|",
+        int64_t hb = mav_last_hb_ms;
+        printf("\r|STATE:%-14s|BAT:%3d%%|PX4_POS:%s|FC rx:%luB %lumsg %ludrop HB:%s ATT:%s|",
                state_names[(int)drone_state],
                (int)battery_remaining_pct,
-               px4_pos_valid ? "OK" : "WAIT");
+               px4_pos_valid ? "OK" : "WAIT",
+               (unsigned long)mav_rx_bytes, (unsigned long)mav_rx_msgs,
+               (unsigned long)mav_rx_drops,
+               (hb >= 0 && now_ms() - hb < 3000) ? "OK" : "NO",
+               px4_att_valid ? "OK" : "NO");
         fflush(stdout);
 
         vTaskDelay(pdMS_TO_TICKS(50));

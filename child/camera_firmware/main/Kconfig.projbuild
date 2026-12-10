@@ -42,6 +42,9 @@ menu "Camera stream"
                 Higher resolutions need more Wi-Fi bandwidth per frame.
                 OV2640 at 20 MHz XCLK: QVGA/CIF run at ~50 fps,
                 HVGA/VGA/SVGA at ~25 fps, larger sizes at ~12 fps.
+                GC0308 (no hardware JPEG): VGA at most. The ESP32 encodes
+                every frame, which sets the frame rate; the boot log shows
+                the encode time. Smaller sizes or grayscale encode faster.
 
             config CAM_FRAME_SIZE_QVGA
                 bool "QVGA 320x240"
@@ -66,6 +69,7 @@ menu "Camera stream"
                 The sensor outputs a grayscale JPEG. Frames get smaller, so
                 the same link carries better quality or a higher frame rate.
                 ArUco detection and calibration only need grayscale.
+                On a GC0308 it also cuts the ESP32's JPEG encoding work.
 
         config CAM_VFLIP
             bool "Flip image vertically"

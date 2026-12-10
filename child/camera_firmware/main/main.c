@@ -1,11 +1,12 @@
 /* main.c — opossum drone camera board (Seeed XIAO ESP32-S3 Sense).
  *
  * Camera-only firmware. It sends JPEG frames from the onboard camera to the
- * GCS over UDP at the sensor's frame rate, at the best quality the Wi-Fi
- * link can carry. Flight control stays on the flight controller board.
+ * GCS over UDP at the sensor's frame rate (or the encoder's, see below), at
+ * the best quality the Wi-Fi link can carry. Flight control stays on the
+ * flight controller board.
  *
- *   sensor (hardware JPEG) ──► PSRAM frame buffers ──► UDP chunks ──► GCS
- *                                                        camera_bridge (ROS 2)
+ *   OV2640/OV3660 (hardware JPEG) ──► PSRAM frame buffers ──► UDP chunks ──► GCS
+ *   GC0308 (raw) ──► PSRAM ──► JPEG encoder task ──┘          camera_bridge (ROS 2)
  *
  * Why UDP and not micro-ROS: XRCE-DDS sends large messages as reliable
  * fragments with acknowledgement round trips, which caps throughput at a few
@@ -56,17 +57,12 @@ typedef struct {
     int64_t  stall_us;   /* time spent waiting for a full Wi-Fi TX queue */
 } window_t;
 
-static uint64_t fb_time_us(const camera_fb_t *fb)
-{
-    return (uint64_t)fb->timestamp.tv_sec * 1000000ULL + (uint64_t)fb->timestamp.tv_usec;
-}
-
 /* Sends one frame as chunk datagrams. When the Wi-Fi TX queue is full
  * (ENOMEM), waits 1 ms and retries; that wait is the congestion signal for
  * the quality controller. Returns false if the frame was abandoned. */
-static bool send_frame(int sock, const camera_fb_t *fb, stream_hdr_t *hdr, int64_t *stall_us)
+static bool send_frame(int sock, const camera_frame_t *fb, stream_hdr_t *hdr, int64_t *stall_us)
 {
-    const uint64_t capture_us = fb_time_us(fb);
+    const uint64_t capture_us = fb->capture_us;
     const uint16_t count = (uint16_t)((fb->len + STREAM_CHUNK_PAYLOAD - 1) / STREAM_CHUNK_PAYLOAD);
 
     hdr->frame_len   = fb->len;
@@ -85,7 +81,7 @@ static bool send_frame(int sock, const camera_fb_t *fb, stream_hdr_t *hdr, int64
                                                                  : STREAM_CHUNK_PAYLOAD;
         hdr->chunk_index  = i;
         hdr->chunk_offset = (uint32_t)off;
-        iov[1].iov_base   = fb->buf + off;
+        iov[1].iov_base   = (void *)(fb->buf + off);
         iov[1].iov_len    = len;
 
         int64_t stall_start = 0;
@@ -184,6 +180,7 @@ static void stream_task(void *arg)
     uint32_t frame_id = 0;
     uint64_t last_capture_us = 0;
     uint32_t sensor_period_us = 0;   /* shortest gap seen between frames = sensor frame period */
+    uint32_t encoded_at_start = camera_frames_encoded();
     window_t w = { .start_us = esp_timer_get_time() };
 
     ESP_LOGI(TAG, "streaming %dx%d to %s:%d as drone %d",
@@ -196,16 +193,17 @@ static void stream_task(void *arg)
             wifi_link_wait(portMAX_DELAY);
             hdr.rssi = wifi_link_rssi();
             last_capture_us = 0;
+            encoded_at_start = camera_frames_encoded();
             w = (window_t){ .start_us = esp_timer_get_time() };
         }
 
-        camera_fb_t *fb = esp_camera_fb_get();
-        if (!fb) {
+        camera_frame_t fb;
+        if (!camera_frame_get(&fb)) {
             w.cam_fail++;
             continue;
         }
 
-        const uint64_t cap = fb_time_us(fb);
+        const uint64_t cap = fb.capture_us;
         if (last_capture_us && cap > last_capture_us) {
             const uint64_t gap = cap - last_capture_us;
             if (gap > 4000 && (sensor_period_us == 0 || gap < sensor_period_us)) {
@@ -215,15 +213,15 @@ static void stream_task(void *arg)
         last_capture_us = cap;
 
         hdr.frame_id = frame_id++;
-        hdr.quality  = (uint8_t)quality;
+        hdr.quality  = (uint8_t)fb.quality;
 
-        if (send_frame(sock, fb, &hdr, &w.stall_us)) {
+        if (send_frame(sock, &fb, &hdr, &w.stall_us)) {
             w.frames++;
-            w.bytes += fb->len;
+            w.bytes += fb.len;
         } else {
             w.aborted++;
         }
-        esp_camera_fb_return(fb);
+        camera_frame_return(&fb);
 
         if ((frame_id & 7) == 0) {
             gpio_set_level(LED_PIN, (frame_id & 8) ? LED_ON : LED_OFF);
@@ -235,18 +233,26 @@ static void stream_task(void *arg)
 
         const float secs        = span / 1e6f;
         const float fps         = w.frames / secs;
-        const float sensor_fps  = sensor_period_us ? 1e6f / sensor_period_us : 0.0f;
         const float stall_ratio = (float)w.stall_us / span;
+        /* Frames we could have sent: every sensor frame with hardware JPEG,
+         * every encoded one with software JPEG. The encoder, not the link,
+         * caps that rate, so measuring drops against the sensor would push
+         * quality down for nothing. */
+        const uint32_t encoded  = camera_frames_encoded();
+        const float source_fps  = camera_soft_jpeg()
+                                ? (encoded - encoded_at_start) / secs
+                                : (sensor_period_us ? 1e6f / sensor_period_us : 0.0f);
+        encoded_at_start = encoded;
         float drop_ratio = 0.0f;
-        if (sensor_fps > 0.0f) {
-            drop_ratio = 1.0f - fps / sensor_fps;
+        if (source_fps > 0.0f) {
+            drop_ratio = 1.0f - fps / source_fps;
             if (drop_ratio < 0.0f) drop_ratio = 0.0f;
         }
 
         hdr.rssi = wifi_link_rssi();
         ESP_LOGI(TAG, "%4.1f/%4.1f fps | %5.2f Mbit/s | %3u KB/frame | q %2d | rssi %d | "
                       "stall %2d%% | aborted %u | cam fail %u",
-                 fps, sensor_fps, w.bytes * 8 / secs / 1e6f,
+                 fps, source_fps, w.bytes * 8 / secs / 1e6f,
                  (unsigned)(w.frames ? w.bytes / w.frames / 1024 : 0), quality, hdr.rssi,
                  (int)(stall_ratio * 100), (unsigned)w.aborted, (unsigned)w.cam_fail);
 

@@ -11,6 +11,7 @@ idf_component_register(
         esp_driver_gpio
     PRIV_REQUIRES
         esp_timer
+        esp_wifi
 )
 
 target_compile_options(${COMPONENT_LIB} PRIVATE
