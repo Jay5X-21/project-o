@@ -35,6 +35,12 @@ PX4's EKF2 through the child's C6 firmware.
 The world frame is the child's PX4 local frame (N, E, Up) where the map started. The
 heading comes from PX4's yaw at that moment.
 
+It runs per flight, the way the parent's `parent_slam` does. A flight starts when
+`/drone_1/state` leaves `disarmed` (`armed`, `mission`, `returning_home`, `landing`) and
+ends at `disarmed` or `killed`. Each flight gets a new map, its own mosaic and its own
+debug log, so one flight's drift never leaks into the next and every flight can be
+replayed on a laptop afterwards.
+
 ## Before flying
 
 In `ros_workspace/src/opossum_gcs/config/gcs.yaml`, under `child_slam`:
@@ -62,11 +68,13 @@ rqt_image_view /gcs/vision/drone_1/slam/mosaic        # the ground stitched into
 | `/gcs/vision/drone_1/slam/pose` | `PoseStamped` | Drone position (N, E, Up) and attitude, stamped at image capture |
 | `/gcs/vision/drone_1/slam/path` | `nav_msgs/Path` | Trail for RViz |
 | `/gcs/vision/drone_1/slam/map` | `PointCloud2` | Landmarks, once a second |
-| `/gcs/vision/drone_1/slam/state` | `String` | `waiting`, `tracking` or `lost` |
-| `/gcs/vision/drone_1/slam/mosaic` | `Image` | Top-down picture of the ground, once a second (see below) |
+| `/gcs/vision/drone_1/slam/state` | `String` | `idle` (not flying), `waiting`, `tracking` or `lost` |
+| `/gcs/vision/drone_1/slam/mosaic` | `Image` | This flight's top-down picture of the ground, once a second (see below) |
+| `/gcs/vision/drone_1/slam/saved` | `String` | The mosaic file written at each flight's end |
 | `/gcs/drone_1/vision` | `PoseStamped` | Copy of the pose for the firmware, only with `forward_to_px4: true` |
 
-The map starts once all of these hold:
+The SLAM is `idle` until the child is armed (bench without firmware:
+`require_armed: false` maps all the time). The map then starts once all of these hold:
 
 - the flight controller's telemetry is fresh;
 - the camera is at least `init_min_height` (0.3 m) above the ground;
@@ -85,16 +93,87 @@ known pose maps onto it by a homography. The picture is north up and east right,
 the path in blue, the drone in red, and a 1 m bar at the bottom left. Each ground
 pixel keeps the view in which it was nearest the image centre.
 
+Each flight's mosaic is saved on the GCS, named after the time the flight started:
+
+| File | |
+|---|---|
+| `~/opossum_mosaics/drone_1/mosaic_<time>.png` | The ground, no overlays |
+| `~/opossum_mosaics/drone_1/mosaic_<time>_track.jpg` | The same with the flight path and the drone |
+| `~/opossum_mosaics/drone_1/mosaic_<time>.json` | Metres per pixel, the local N / E of the top-left pixel, flight length, map restarts, where the platform is |
+
+They are written at disarm, every `autosave_period` while flying, and on Ctrl-C. Each
+write goes to a temporary file that is put on disk before it replaces the old one, so a
+crash or power cut leaves the last good mosaic, never an empty one.
+
 | Parameter | Default | |
 |---|---|---|
+| `mosaic_dir` | `~/opossum_mosaics/drone_1` | Where the mosaics go |
+| `mosaic_min_height` | `0.3` | Only keyframes from at least this high are painted |
+| `autosave_period` | `30` | Seconds between saves while flying (0 = only at the end) |
 | `publish_mosaic` | `true` | Publish `slam/mosaic` |
-| `mosaic_resolution` | `0.005` | Metres per pixel (the Pi camera sees about 3 mm per pixel at 1 m) |
-| `mosaic_max_px` | `4000` | Largest side, pixels (20 m at 5 mm). Ground beyond that is dropped. |
+| `mosaic_resolution` | `0.005` | Metres per pixel (the camera sees about 3 mm per pixel at 1 m) |
+| `mosaic_max_px` | `4000` | Largest side, pixels (20 m at 5 mm; `gcs.yaml` sets 6000 = 30 m for the 20 m grid search). Ground beyond that is dropped. |
 | `mosaic_publish_max_px` | `1500` | The published image is shrunk to fit this; the saved file is not |
-| `mosaic_file` | `''` | If set, a PNG of the mosaic without overlays is written every 10 s while it changes, and at shutdown. The log gives its scale and where its top-left pixel is. |
 
 Paint stays where it was put: a loop closure or a map restart does not move frames that
 were painted from a drifted pose, so drift shows up as seams.
+
+## Debug log and replay
+
+Every flight also writes a debug log, `~/opossum_logs/drone_1/flight_<time>/`, with
+everything the SLAM was given, so the flight can be looked into and the SLAM run again
+on a laptop:
+
+| File | |
+|---|---|
+| `meta.json` | Parameters, intrinsics, camera mount, tag layout, OpenCV version, git commit |
+| `frames.jsonl` | One line per frame: the prior from `/position` and `/attitude`, the platform tag points, the SLAM's result, time taken, whether it was painted and forwarded to PX4 |
+| `frames/000001.jpg`... | Each frame, the camera's own JPEG bytes as received (no re-encoding) |
+| `poses.jsonl` | Every `/drone_1/position` and `/drone_1/attitude` message |
+| `events.jsonl` | Child states, SLAM states, loop closures, saves, warnings |
+| `map.npz` | The landmarks at the end of the flight |
+
+The log is written by a background thread and pushed to disk every 2 s. If the disk is
+too slow, images are dropped (the records go on), and they stop at `log_max_mb` per
+flight. `log_dir: ''` turns the log off, `log_images: false` keeps only the records.
+
+Copy the logs to a laptop and run the replay (no ROS needed, just Python with numpy and
+OpenCV):
+
+```bash
+python3 ros_workspace/src/opossum_gcs/opossum_gcs/slam_replay.py ~/opossum_logs/drone_1/flight_<time>
+#   or, where opossum_gcs is built:  ros2 run opossum_gcs slam_replay <folder>
+  --mosaic out/m          # repaint the mosaic from the logged frames and poses (also from a cut-short log)
+  --video out/flight.mp4  # the mosaic being painted, next to the camera
+  --rerun                 # run the SLAM again with the logged priors and tags: should match exactly
+  --rerun --set n_features=1500 --mosaic out/m2   # try a setting on real data
+  --align                 # with --mosaic/--video: turn the path onto PX4's positions
+  --csv out/frames.csv    # one row per frame
+```
+
+With no options it prints a report: the states over time, how often `/position` and
+`/attitude` arrived (and any gap longer than `prior_timeout`), frame rate and time per
+frame, how often the tags were seen and used, and how far the SLAM was from PX4.
+
+## Grid search for mapping
+
+`opossum_gcs/grid_search.py` flies the child slowly in a lawnmower over a box ahead and to
+the right of where it starts, for a mosaic of the whole area: by default 20 m x 20 m at
+2.5 m, 11 lanes 2 m apart (the camera sees about 4.3 x 3.2 m from 2.5 m, so lanes overlap
+and the SLAM sees old ground on each pass), at 0.5 m/s: about 9 minutes in the air.
+
+```bash
+ros2 launch opossum_gcs grid_search.launch.py                 # + camera_bridge, child_vision, child_slam
+ros2 topic pub --once /gcs/grid_search/start std_msgs/msg/Empty
+```
+
+Nothing flies until the start message. It then arms, takes off, climbs to `height`, flies
+the lanes and E-LANDs at `land_spot` (1 m forward, 1 m right of the start). "Forward" is the
+child's heading at the start (`north_up: true`: north and east). Stale telemetry,
+`max_time` or Ctrl-C E-LAND it where it is; E-LAND / KILL from the RViz panel or the RC
+always work, and the node stops commanding once the child leaves `mission`. Settings are
+under `grid_search` in `gcs.yaml`. A plan longer than `max_time` (14 min; the firmware
+lands itself at 15) is refused.
 
 ## Feeding PX4
 
@@ -155,9 +234,8 @@ Without them, the map starts over the parent from a rangefinder height measured 
 platform, and the error grows to tens of cm.
 
 The sim is a best case: flat textured ground, no wind-blown grass, no motion blur, no
-shadow. Expect real numbers to be worse. Record a flight (`ros2 bag record
-/drone_1/camera/image_raw/compressed /drone_1/position /drone_1/attitude`) and replay
-it to tune.
+shadow. Expect real numbers to be worse. Every real flight leaves a debug log: tune on
+those with `slam_replay --rerun --set` (above).
 
 ## Limits
 
