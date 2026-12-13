@@ -834,7 +834,14 @@ main > section { border-top: 1px solid var(--gold-line); scroll-margin-top: 0; }
 .team-list small { display: block; color: var(--color-7); margin-top: 4px; }
 #live .materials { grid-column: 1 / -1; border-top: 1px solid var(--gold-line); padding-top: 24px; display: grid; gap: 10px; }
 #footer { background: #071426; border-top: 1px solid var(--gold-line); color: #f4f2e9; }
-#footer .ft__word { color: var(--gold); }
+#footer .ft__word {
+    color: var(--gold);
+    font-size: 15vw;
+    line-height: 1.1;
+    letter-spacing: -0.05em;
+    text-align: center;
+    margin-left: 0;
+}
 @media (max-width: 1100px) { #navigation .nav__menu { display: none; } #navigation .nav__toggle { display: inline-flex; } }
 @media (max-width: 1000px) { #shows .sh__row { grid-template-columns: 76px minmax(0,1fr); } #shows .sh__name,#shows .sh__about,#shows .sh__meta { grid-column: 2; } }
 @media (max-width: 760px) { #shows .sh__row { grid-template-columns: minmax(0,1fr); } #shows .sh__band,#shows .sh__name,#shows .sh__about,#shows .sh__meta { grid-column: 1; grid-row: auto; } #shows .sh__band { height: 32px; } #live .lv__words { font-size: clamp(38px,10vw,66px); } }
@@ -1036,7 +1043,7 @@ main > section { border-top: 1px solid var(--gold-line); scroll-margin-top: 0; }
 </section>
 </main>
 <footer id="footer" data-8b-section="footer">
-  <p class="ft__word" style="--len:7" data-8b-motion="focus">Opossum</p>
+  <p class="ft__word" data-8b-motion="focus">O - Opossum</p>
   <div class="ft__cols"><nav class="ft__col" aria-label="Footer"><h2 class="m-text-5">Project</h2><a class="m-link" href="#opening">Introduction</a><a class="m-link" href="#journey">Design</a><a class="m-link" href="#dome">Implementation</a></nav><div class="ft__col"><h2 class="m-text-5">Documentation</h2><a class="m-link" href="#shows">Results</a><a class="m-link" href="#live">Team &amp; Materials</a></div><div class="ft__col"><h2 class="m-text-5">UC Berkeley</h2><p>EECS 106A · Fall 2026</p></div></div>
   <p class="ft__legal m-text-5">© 2026 Project Opossum · Template design: <a href="https://8b.com/" style="color:inherit" data-8b-credit>8B</a></p>
 </footer>
