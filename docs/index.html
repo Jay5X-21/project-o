@@ -18,7 +18,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='31' fill='%232b3266'/%3E%3Cellipse cx='15' cy='19' rx='9' ry='10' fill='%232e2a24'/%3E%3Cellipse cx='15.5' cy='20' rx='4.5' ry='5.5' fill='%23f0a3b0'/%3E%3Cellipse cx='49' cy='19' rx='9' ry='10' fill='%232e2a24'/%3E%3Cellipse cx='48.5' cy='20' rx='4.5' ry='5.5' fill='%23f0a3b0'/%3E%3Cpath d='M32 13C46 13 52 23 50 32C48 41 38 49 32 56C26 49 16 41 14 32C12 23 18 13 32 13Z' fill='%23f6f2ea'/%3E%3Ccircle cx='24' cy='30' r='3.8' fill='%232e2a24'/%3E%3Ccircle cx='40' cy='30' r='3.8' fill='%232e2a24'/%3E%3Cellipse cx='32' cy='52' rx='5' ry='4' fill='%23f0a3b0'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..800,0..100,0..1;1,9..144,400..800,0..100,0..1&family=Nunito:wght@400;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT,WONK@0,9..144,400..800,0..100,0..1;1,9..144,400..800,0..100,0..1&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap">
 <script>document.documentElement.classList.add('js');</script>
 <style>
 /* ---------- tokens ---------- */
@@ -45,16 +45,13 @@
   --face: #f6f2ea;
   --bark: #7a5638;
   --display: "Fraunces", "Iowan Old Style", Georgia, serif;
-  --body: "Nunito", ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --hand: "Caveat", "Bradley Hand", "Segoe Print", cursive;
+  --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
   --gutter: clamp(18px, 4vw, 56px);
   --sy: clamp(96px, 11vw, 168px);
-  --wobble: 255px 18px 225px 18px / 18px 225px 18px 255px;
   --pop: cubic-bezier(.34, 1.56, .64, 1);
   --trees: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 140' width='320' height='140'%3E%3Cpath d='M0 124C60 116 120 128 180 120C240 112 290 126 320 124V140H0Z'/%3E%3Cpath d='M34 18L48 58H42L56 91H48L64 128H4L20 91H12L26 58H20Z'/%3E%3Ccircle cx='96' cy='82' r='27'/%3E%3Ccircle cx='78' cy='100' r='21'/%3E%3Ccircle cx='116' cy='98' r='23'/%3E%3Cpath d='M92 100h8v32h-8z'/%3E%3Cpath d='M158 40L169 72H164L175 98H169L182 128H134L147 98H141L152 72H147Z'/%3E%3Cpath d='M198 66L206 88H202L211 107H206L216 128H180L190 107H185L194 88H190Z'/%3E%3Ccircle cx='252' cy='76' r='30'/%3E%3Ccircle cx='232' cy='98' r='22'/%3E%3Ccircle cx='274' cy='96' r='24'/%3E%3Cpath d='M248 100h8v32h-8z'/%3E%3Cpath d='M298 58L307 83H303L312 104H307L318 128H278L289 104H284L293 83H289Z'/%3E%3C/svg%3E");
   --hills: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 100' preserveAspectRatio='none'%3E%3Cpath d='M0 58C150 22 300 30 460 52C640 78 790 70 960 40C1120 12 1290 22 1440 50V100H0Z'/%3E%3C/svg%3E");
   --hills-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 100' preserveAspectRatio='none'%3E%3Cpath d='M0 40C180 70 360 76 560 50C760 24 900 18 1080 42C1240 64 1350 60 1440 36V100H0Z'/%3E%3C/svg%3E");
-  --squiggle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='8' viewBox='0 0 20 8'%3E%3Cpath d='M0 4Q5 0 10 4T20 4' fill='none' stroke='black' stroke-width='2.2'/%3E%3C/svg%3E");
 }
 
 /* ---------- base ---------- */
@@ -68,30 +65,23 @@ h1, h2, h3, p, ul, ol, figure, dl, dd { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 button { font: inherit; color: inherit; }
 ::selection { background: var(--ball); color: #fff; }
-:focus-visible { outline: 3px dashed var(--ball); outline-offset: 4px; border-radius: 8px; }
+:focus-visible { outline: 2px solid var(--ball); outline-offset: 3px; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 main > section, footer { position: relative; isolation: isolate; scroll-margin-top: 64px; }
 .wrap { position: relative; z-index: 2; width: min(1240px, 100% - 2 * var(--gutter)); margin-inline: auto; }
 
 /* ---------- type ---------- */
-.h2 { font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; font-optical-sizing: auto; font-weight: 700; font-size: clamp(46px, 6.6vw, 100px); line-height: .94; letter-spacing: -.025em; text-wrap: balance; }
-.h3 { font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 0; font-weight: 650; font-size: clamp(24px, 2.2vw, 31px); line-height: 1.08; letter-spacing: -.01em; }
+.h2 { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-optical-sizing: auto; font-weight: 600; font-size: clamp(40px, 5vw, 72px); line-height: 1; letter-spacing: -.02em; text-wrap: balance; }
+.h3 { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 600; font-size: clamp(24px, 2.2vw, 31px); line-height: 1.08; letter-spacing: -.01em; }
 .lead { font-size: clamp(19px, 1.7vw, 23px); line-height: 1.45; }
-.hand { font-family: var(--hand); font-weight: 700; font-size: clamp(23px, 2vw, 28px); line-height: 1.1; }
-.kicker { display: inline-flex; align-items: center; gap: .6em; font-weight: 800; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; }
-.kicker svg { width: 20px; height: 20px; flex: none; }
+.kicker { display: inline-flex; align-items: center; gap: .6em; font-weight: 700; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; }
 
 /* ---------- buttons & links ---------- */
-.btn { --bg: var(--ball); --fg: #2b1505; position: relative; display: inline-flex; align-items: center; gap: .6em; min-height: 54px; padding: 0 24px 0 18px; border: 3px solid var(--ink); border-radius: 999px; background: var(--bg); color: var(--fg); font-family: var(--body); font-weight: 800; font-size: 17px; line-height: 1; text-decoration: none; white-space: nowrap; box-shadow: 0 5px 0 var(--ink); cursor: pointer; transition: transform .25s var(--pop), box-shadow .25s; }
-.btn:hover { transform: translateY(-3px) rotate(-1.5deg); box-shadow: 0 8px 0 var(--ink); }
-.btn:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
+.btn { --bg: var(--ball); --fg: #2b1505; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border: 0; border-radius: 10px; background: var(--bg); color: var(--fg); font-family: var(--body); font-weight: 700; font-size: 16px; line-height: 1; text-decoration: none; white-space: nowrap; cursor: pointer; transition: filter .2s, transform .2s; }
+.btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
 .btn--paper { --bg: var(--paper); --fg: var(--ink); }
-.btn__ball { width: 24px; height: 24px; flex: none; border-radius: 50%; border: 2.5px solid var(--ink); background: radial-gradient(circle at 34% 32%, #ffd2a8 0 16%, var(--ball) 46%, #d85a07 100%); transition: transform .6s var(--pop); }
-.btn:hover .btn__ball { transform: rotate(240deg) translateX(1px); }
-.squiggle { position: relative; display: inline-block; padding-bottom: 6px; font-weight: 800; text-decoration: none; }
-.squiggle::after { content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 8px; background: currentColor; -webkit-mask: var(--squiggle) repeat-x 0 50% / 20px 8px; mask: var(--squiggle) repeat-x 0 50% / 20px 8px; }
-@media (prefers-reduced-motion: no-preference) { .squiggle:hover::after { animation: squiggle .6s linear infinite; } }
-@keyframes squiggle { to { -webkit-mask-position: 20px 50%; mask-position: 20px 50%; } }
+.link { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.link:hover { text-decoration-color: var(--ball); }
 
 /* ---------- section edges ---------- */
 .edge { position: absolute; left: 0; right: 0; bottom: calc(100% - 2px); z-index: 1; height: clamp(44px, 6vw, 92px); background: var(--edge, var(--paper)); -webkit-mask: var(--hills) 0 100% / 100% 100% no-repeat; mask: var(--hills) 0 100% / 100% 100% no-repeat; pointer-events: none; }
@@ -111,8 +101,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   background-size: 173px 191px, 241px 223px, 307px 281px, 389px 353px, 457px 419px, 127px 139px, 211px 263px; }
 .stars--twinkle { background-size: 199px 167px, 263px 251px, 331px 293px, 401px 367px, 479px 433px, 149px 157px, 233px 271px; animation: twinkle 3.4s ease-in-out infinite alternate; }
 @keyframes twinkle { from { opacity: .15; } to { opacity: 1; } }
-.sparkle { position: absolute; width: var(--s, 18px); fill: var(--moon); filter: drop-shadow(0 0 6px rgba(255, 241, 199, .8)); animation: sparkle var(--d, 3s) ease-in-out infinite; }
-@keyframes sparkle { 0%, 100% { transform: scale(.55) rotate(0deg); opacity: .6; } 50% { transform: scale(1) rotate(25deg); opacity: 1; } }
 .moon { position: absolute; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 36% 34%, #fffdf2 0 10%, var(--moon) 52%, #f1d995 100%); box-shadow: 0 0 50px 16px rgba(255, 241, 199, .32), 0 0 160px 70px rgba(255, 241, 199, .13); }
 .moon::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 62% 30%, rgba(214, 186, 120, .45) 0 7%, transparent 8%), radial-gradient(circle at 40% 64%, rgba(214, 186, 120, .38) 0 10%, transparent 11%), radial-gradient(circle at 70% 66%, rgba(214, 186, 120, .3) 0 5%, transparent 6%); }
 .fireflies { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
@@ -130,33 +118,31 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 @keyframes blink { 50% { opacity: .15; } }
 
 /* ---------- navigation ---------- */
-.nav { position: fixed; inset: 0 0 auto; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px var(--gutter); pointer-events: none; transition: transform .5s cubic-bezier(.3, .7, .2, 1); }
-.nav > * { pointer-events: auto; }
-.nav.is-hidden { transform: translateY(-130%); }
-.nav__logo { display: inline-flex; align-items: center; gap: 10px; padding: 5px 18px 5px 6px; border: 2.5px solid transparent; border-radius: 999px; color: var(--paper); text-decoration: none; transition: background-color .35s, color .35s, border-color .35s, box-shadow .35s; }
-.nav__logo svg { width: 40px; height: 40px; transition: transform .5s var(--pop); }
-.nav__logo:hover svg { transform: rotate(-14deg) scale(1.08); }
-.nav__word { font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; font-weight: 700; font-size: 25px; line-height: 1; letter-spacing: -.01em; }
-.nav__links { display: flex; gap: 2px; padding: 5px; border: 2.5px solid rgba(251, 244, 228, .35); border-radius: 999px; background: rgba(251, 244, 228, .12); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); transition: background-color .35s, border-color .35s, box-shadow .35s; }
-.nav__links a { display: block; padding: 9px 15px; border-radius: 999px; color: var(--paper); font-weight: 700; font-size: 15px; line-height: 1.1; text-decoration: none; transition: background-color .25s, color .25s; }
-.nav__links a:hover { background: var(--paper); color: var(--ink); }
+.nav { position: fixed; inset: 0 0 auto; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px var(--gutter); transition: transform .4s ease, background-color .3s, box-shadow .3s; }
+.nav.is-hidden { transform: translateY(-110%); }
+.nav.is-scrolled { background: rgba(251, 244, 228, .97); box-shadow: 0 1px 0 rgba(46, 42, 36, .14); }
+.nav__logo { display: inline-flex; align-items: center; gap: 10px; color: var(--paper); text-decoration: none; transition: color .3s; }
+.nav__logo svg { width: 36px; height: 36px; }
+.nav__word { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 600; font-size: 23px; line-height: 1; letter-spacing: -.01em; }
+.nav__links { display: flex; gap: 4px; }
+.nav__links a { display: block; padding: 8px 12px; border-radius: 8px; color: var(--paper); font-weight: 600; font-size: 16px; line-height: 1.1; text-decoration: none; transition: background-color .2s, color .3s; }
+.nav__links a:hover { background: rgba(251, 244, 228, .14); }
 .nav__end { display: flex; gap: 10px; align-items: center; }
-.nav .btn { min-height: 46px; font-size: 15px; box-shadow: 0 4px 0 var(--ink); }
-.nav__toggle { display: none; }
-.nav.is-scrolled .nav__logo, .nav.is-scrolled .nav__links { background: var(--paper); color: var(--ink); border-color: var(--ink); box-shadow: 0 4px 0 var(--ink); }
-.nav.is-scrolled .nav__links a { color: var(--ink); }
-.nav.is-scrolled .nav__links a:hover { background: var(--ink); color: var(--paper); }
+.nav__toggle { display: none; min-height: 42px; }
+.nav.is-scrolled .nav__logo, .nav.is-scrolled .nav__links a { color: var(--ink); }
+.nav.is-scrolled .nav__links a:hover { background: rgba(46, 42, 36, .07); }
+.nav.is-scrolled .nav__toggle { --bg: var(--ink); --fg: var(--paper); }
 .menu { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 18px var(--gutter) 28px; border: 0; background: var(--pine); color: var(--paper); overflow: hidden auto; }
 .menu:popover-open { display: grid; grid-template-rows: auto 1fr auto; gap: 24px; }
 .menu__top { display: flex; align-items: center; justify-content: space-between; }
 .menu__close { display: grid; place-items: center; width: 52px; height: 52px; border: 2.5px solid currentColor; border-radius: 50%; background: transparent; cursor: pointer; }
 .menu__close svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
 .menu__list { align-self: center; display: grid; gap: 4px; }
-.menu__list a { display: inline-block; padding: 4px 0; font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; font-weight: 700; font-size: clamp(38px, 10vw, 64px); line-height: 1.05; letter-spacing: -.02em; text-decoration: none; }
+.menu__list a { display: inline-block; padding: 4px 0; font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 700; font-size: clamp(38px, 10vw, 64px); line-height: 1.05; letter-spacing: -.02em; text-decoration: none; }
 .menu__list a:hover { color: var(--glow); }
 .menu .kicker { color: var(--fern); }
 @media (max-width: 1080px) {
-  .nav__links, .nav__cta { display: none; }
+  .nav__links { display: none; }
   .nav__toggle { display: inline-flex; }
 }
 
@@ -169,8 +155,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 .cloud--1 { left: 8%; top: 52%; width: clamp(140px, 16vw, 250px); --d: 46s; }
 .cloud--2 { right: 22%; top: 40%; width: clamp(110px, 11vw, 180px); --d: 58s; fill: rgba(255, 214, 205, .42); }
 @keyframes drift { from { transform: translateX(-4vw); } to { transform: translateX(5vw); } }
-.shooting { position: absolute; left: 30%; top: 10%; width: 130px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff); opacity: 0; transform: rotate(-18deg); animation: shoot 9s ease-in 2.5s infinite; }
-@keyframes shoot { 0% { opacity: 0; translate: 0 0; } 2% { opacity: 1; } 6% { opacity: 0; translate: 260px 85px; } 100% { opacity: 0; translate: 260px 85px; } }
 .hill { position: absolute; left: 0; right: 0; bottom: 0; }
 .hill svg { width: 100%; height: 100%; }
 .hill--far { height: 46%; fill: #8d84b9; }
@@ -180,14 +164,11 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 .hero .fireflies { top: 48%; }
 
 .hero__content { position: relative; z-index: 6; padding: clamp(104px, 15vh, 150px) var(--gutter) clamp(110px, 14vh, 160px); max-width: 860px; }
-.hero__kicker { padding: 7px 14px 7px 10px; border: 2px solid rgba(251, 244, 228, .45); border-radius: 999px; background: rgba(29, 36, 80, .35); color: var(--moon); }
-.hero__title { position: relative; margin-top: 22px; font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; font-weight: 750; line-height: .86; letter-spacing: -.03em; }
+.hero__kicker { color: var(--moon); }
+.hero__title { margin-top: 18px; font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 650; line-height: .9; letter-spacing: -.025em; }
 .hero__project { display: block; margin-left: .06em; font-style: italic; font-weight: 500; font-size: clamp(30px, 3.6vw, 56px); color: var(--moon); }
-.hero__name { position: relative; display: inline-block; font-size: clamp(76px, 12.4vw, 196px); text-shadow: 0 6px 0 rgba(20, 18, 50, .28); }
-.hero__name > span { display: inline-block; }
-.hero__swoosh { position: absolute; left: 2%; right: 4%; bottom: -.16em; width: 94%; height: .2em; overflow: visible; fill: none; stroke: var(--ball); stroke-width: 7; stroke-linecap: round; }
-.hero__note { position: relative; max-width: 500px; margin-top: clamp(30px, 5vh, 48px); padding: 26px 28px 28px; border: 3px solid var(--ink); border-radius: var(--wobble); background: var(--paper); color: var(--ink); box-shadow: 8px 9px 0 rgba(20, 18, 50, .45); rotate: -1.2deg; }
-.hero__note::before { content: ""; position: absolute; top: -14px; left: 50%; width: 96px; height: 26px; margin-left: -48px; background: rgba(240, 163, 176, .78); rotate: 3deg; }
+.hero__name { display: block; font-size: clamp(68px, 10.5vw, 164px); }
+.hero__note { max-width: 500px; margin-top: clamp(26px, 4vh, 40px); padding: 24px 26px 26px; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 16px 40px -14px rgba(20, 18, 50, .5); }
 .hero__note .lead { font-size: clamp(18px, 1.5vw, 21px); }
 .hero__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 26px; margin-top: 22px; }
 
@@ -197,23 +178,11 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 .flock__parent, .flock__child svg { width: 100%; height: auto; overflow: visible; }
 .flock__child { position: absolute; left: 30%; top: -5.5%; width: 42%; will-change: translate; }
 .flock__beam { position: absolute; left: 50%; top: 88%; width: 90%; height: 160%; margin-left: -45%; opacity: 0; background: linear-gradient(180deg, rgba(248, 241, 147, .5), rgba(248, 241, 147, 0)); clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%); }
-.flock__label { position: absolute; color: var(--moon); font-family: var(--hand); font-weight: 700; font-size: clamp(20px, 1.6vw, 25px); line-height: 1; white-space: nowrap; }
-.flock__label svg { position: absolute; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.flock__label--parent { left: 76%; top: 104%; }
-.flock__label--parent svg { left: -46px; top: -40px; width: 50px; height: 46px; }
-.flock__label--child { right: 96%; top: -38%; }
-.flock__label--child svg { right: -50px; left: auto; top: 10px; width: 48px; height: 40px; transform: scaleX(-1); }
 
 .hero__ball { position: absolute; z-index: 3; left: 43%; bottom: 5.5%; width: clamp(22px, 2vw, 30px); aspect-ratio: 1; border: 2.5px solid var(--ink); border-radius: 50%; background: radial-gradient(circle at 34% 30%, #ffd5ad 0 14%, var(--ball) 46%, #cf5506 100%); }
-.hero__ball::before { content: ""; position: absolute; inset: -70%; border: 2px dashed rgba(248, 241, 147, .75); border-radius: 50%; animation: ring 2.6s ease-out infinite; }
-@keyframes ring { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
-.hero__found { position: absolute; left: 50%; bottom: 150%; color: var(--glow); font-family: var(--hand); font-size: 26px; font-weight: 700; white-space: nowrap; translate: -50% 0; scale: 0; transition: scale .5s var(--pop); }
-.hero__ball.is-found .hero__found { scale: 1; }
 
 .hero__possum { position: absolute; z-index: 5; right: 9%; bottom: 3.5%; width: clamp(150px, 17vw, 260px); padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hero__possum:focus-visible { outline-offset: 0; }
-.hero__hint { position: absolute; right: 96%; bottom: 52%; color: var(--moon); font-family: var(--hand); font-size: 21px; font-weight: 700; line-height: 1; white-space: nowrap; rotate: -6deg; transition: opacity .3s; }
-.hero__possum.is-dead .hero__hint { opacity: 0; }
 .possum-flip { display: block; transform: scaleX(-1); }
 .possum { width: 100%; height: auto; overflow: visible; transform-origin: 50% 55%; transition: transform .55s var(--pop); }
 .possum__head { transform-box: view-box; transform-origin: 140px 86px; rotate: calc(var(--look, 0) * 1deg); transition: rotate .4s ease-out; }
@@ -227,18 +196,14 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 .hero__possum.is-dead .possum__shadow { opacity: 0; }
 .hero__possum.is-dead .possum__x, .hero__possum.is-dead .possum__tongue { opacity: 1; }
 .hero__possum.is-dead .possum__eye { opacity: 0; }
-.hero__bubble { position: absolute; left: 50%; bottom: 96%; padding: 8px 16px 10px; border: 2.5px solid var(--ink); border-radius: 22px; background: var(--paper); color: var(--ink); font-family: var(--hand); font-size: 23px; font-weight: 700; line-height: 1; white-space: nowrap; translate: -50% 0; scale: 0; transition: scale .35s var(--pop); }
-.hero__possum.is-dead .hero__bubble { scale: 1; }
 
 @media (max-width: 900px) {
   .hero__content { padding-bottom: 330px; }
   .flock { left: auto; right: 5%; top: auto; bottom: 190px; width: min(250px, 52vw); }
-  .flock__label { display: none; }
   .hero__moon { right: auto; left: 12%; top: auto; bottom: 250px; width: 84px; }
   .hero__kicker { font-size: 11px; letter-spacing: .1em; }
   .possum-flip { transform: none; }
   .hero__possum { right: auto; left: 3%; bottom: 14px; width: min(170px, 38vw); }
-  .hero__hint { right: auto; left: 0; bottom: 98%; font-size: 19px; }
   .hero__ball { left: 66%; bottom: 30px; }
   .hill--far { height: 300px; } .hill--trees { height: 130px; bottom: 70px; } .hill--mid { height: 210px; } .hill--near { height: 112px; }
 }
@@ -246,7 +211,7 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 /* ---------- 01 · idea ---------- */
 .idea { padding: clamp(40px, 6vw, 80px) 0 var(--sy); background: var(--pine); color: var(--paper); }
 .idea .kicker { color: var(--fern); }
-.idea__title { max-width: 19em; margin-top: 18px; font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; font-weight: 650; font-size: clamp(34px, 4.6vw, 66px); line-height: 1.02; letter-spacing: -.02em; text-wrap: balance; }
+.idea__title { max-width: 19em; margin-top: 18px; font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 650; font-size: clamp(34px, 4.6vw, 66px); line-height: 1.02; letter-spacing: -.02em; text-wrap: balance; }
 .idea__title em { color: var(--pink); }
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(28px, 4vw, 56px); margin-top: clamp(48px, 7vw, 88px); counter-reset: step; }
 .step { position: relative; display: grid; gap: 14px; align-content: start; }
@@ -254,7 +219,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 .step:nth-child(2) .step__art { background: radial-gradient(circle at 50% 120%, #fcd6a2 0 28%, #d48c93 58%, #5b4f91 100%); }
 .step:nth-child(3) .step__art { background: #5f8f3e; }
 .step__art svg { width: 100%; height: 100%; clip-path: circle(50%); }
-.step__n { position: absolute; top: 2%; left: 2%; z-index: 2; display: grid; place-items: center; width: 50px; height: 50px; border: 3px solid var(--ink); border-radius: 50%; background: var(--glow); color: var(--ink); font-family: var(--display); font-weight: 750; font-size: 21px; }
 .step .h3 { margin-top: 10px; font-size: clamp(30px, 2.8vw, 40px); }
 .step p { max-width: 24em; color: #e6e9d8; }
 @media (max-width: 860px) { .steps { grid-template-columns: minmax(0, 1fr); } .step__art { width: min(100%, 260px); } }
@@ -268,33 +232,27 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 .sec-head .kicker { grid-column: 1 / -1; color: var(--moss-deep); }
 .sec-head .h2 { grid-column: 1 / span 7; }
 .sec-head .lead { grid-column: 8 / span 5; max-width: 26em; }
-.sec-head__note { grid-column: 1 / -1; color: var(--ball); rotate: -2deg; margin-top: 10px; }
 @media (max-width: 860px) { .sec-head .h2, .sec-head .lead { grid-column: 1 / -1; } }
 
 .trail { position: relative; margin-top: clamp(44px, 6vw, 80px); }
 .trail__svg { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .trail__plan { fill: none; stroke: var(--ink); stroke-opacity: .4; stroke-width: 3; stroke-dasharray: 1 11; stroke-linecap: round; }
-.trail__flown { fill: none; stroke: var(--ball); stroke-width: 5; stroke-linecap: round; }
+.trail__flown { fill: none; stroke: var(--ball); stroke-width: 4; stroke-linecap: round; }
 .trail__drone { position: absolute; left: 0; top: 0; z-index: 5; width: clamp(62px, 6vw, 84px); margin: -24px 0 0 -38px; pointer-events: none; will-change: transform; }
 .trail__drone svg { width: 100%; height: auto; overflow: visible; }
 .js .trail::before { display: none; }
 .trail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 3px dotted rgba(46, 42, 36, .35); }
 .stops { position: relative; z-index: 1; display: grid; gap: clamp(44px, 7vw, 96px); }
 .stop { display: grid; grid-template-columns: minmax(0, 1fr) 120px minmax(0, 1fr); align-items: center; }
-.stop__pin { grid-area: 1 / 2; justify-self: center; z-index: 3; display: grid; place-items: center; width: 58px; height: 58px; border: 3px solid var(--ink); border-radius: 50%; background: var(--paper); font-family: var(--display); font-weight: 750; font-size: 21px; box-shadow: 0 4px 0 var(--ink); transition: background-color .4s, color .4s, transform .45s var(--pop); }
-.stop__pin.is-visited { background: var(--moss); color: var(--paper); transform: scale(1.12) rotate(-6deg); }
-.stop__card { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: 24px; align-items: center; padding: 24px; border: 3px solid var(--ink); border-radius: var(--wobble); background: var(--card); box-shadow: 7px 8px 0 var(--ink); transition: transform .35s var(--pop), box-shadow .35s; }
+.stop__pin { grid-area: 1 / 2; justify-self: center; z-index: 3; display: grid; place-items: center; width: 52px; height: 52px; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); font-family: var(--display); font-weight: 600; font-size: 19px; transition: background-color .4s, color .4s, border-color .4s; }
+.stop__pin.is-visited { background: var(--moss); border-color: var(--moss-deep); color: var(--paper); }
+.stop__card { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: 24px; align-items: center; padding: 22px; border: 1px solid rgba(46, 42, 36, .16); border-radius: 18px; background: var(--card); box-shadow: 0 18px 40px -28px rgba(46, 42, 36, .5); }
 .stop:nth-child(even) .stop__card { grid-area: 1 / 3; }
-.stop__card:hover { transform: translateY(-4px) rotate(-.6deg); box-shadow: 9px 12px 0 var(--ink); }
-.polaroid { position: relative; padding: 9px 9px 36px; background: #fff; box-shadow: 0 10px 18px rgba(46, 42, 36, .18); rotate: -3deg; transition: rotate .4s var(--pop), scale .4s var(--pop); }
-.stop:nth-child(even) .polaroid { rotate: 2.5deg; }
-.stop__card:hover .polaroid { rotate: 0deg; scale: 1.04; }
-.polaroid::before { content: ""; position: absolute; z-index: 2; top: -12px; left: 50%; width: 78px; height: 24px; margin-left: -39px; background: var(--tape, rgba(169, 201, 109, .75)); rotate: -4deg; }
+.polaroid { overflow: hidden; border: 1px solid rgba(46, 42, 36, .12); border-radius: 12px; }
 .polaroid__img { aspect-ratio: 4 / 3; overflow: hidden; display: grid; place-items: center; background: var(--bg, #dfe9f3); }
 .polaroid__img svg, .polaroid__img img { width: 100%; height: 100%; object-fit: cover; }
-.polaroid__cap { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; color: var(--ink-soft); font-family: var(--hand); font-weight: 600; font-size: 20px; line-height: 1; }
 .stop__text { display: grid; gap: 8px; }
-.stop__tag { color: var(--moss-deep); font-weight: 800; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; }
+.stop__tag { color: var(--moss-deep); font-weight: 700; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; }
 .stop__text p:last-child { color: var(--ink-soft); font-size: 17px; }
 @media (max-width: 1000px) { .stop__card { grid-template-columns: minmax(0, 1fr); } .polaroid { max-width: 340px; } }
 @media (max-width: 760px) {
@@ -311,50 +269,33 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 .impl .kicker { color: var(--fern); }
 .impl__grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 40px 24px; }
 .impl__head { grid-column: 1 / -1; display: grid; gap: 18px; }
-.impl__sub { display: block; margin-top: .25em; color: var(--glow); font-family: var(--hand); font-weight: 700; font-size: .42em; letter-spacing: 0; rotate: -1.5deg; transform-origin: left; }
+.impl__sub { display: block; margin-top: .5em; color: var(--fern); font-family: var(--body); font-weight: 600; font-size: max(.3em, 18px); letter-spacing: 0; }
 .impl__lens { grid-column: 1 / span 6; align-self: center; display: grid; justify-items: center; gap: 12px; }
 .lens { width: min(100%, 470px); height: auto; filter: drop-shadow(0 18px 30px rgba(0, 0, 0, .35)); }
-.lens text { font-family: var(--body); font-weight: 800; }
-.lens__scan { animation: scan 3.8s linear infinite; }
-@keyframes scan { from { transform: translateY(-90px); } to { transform: translateY(420px); } }
-.lens__box { stroke-dasharray: 9 7; animation: march 1s linear infinite; }
-@keyframes march { to { stroke-dashoffset: -16; } }
-.lens__ping { transform-box: fill-box; transform-origin: center; animation: ping 2.2s ease-out infinite; }
-@keyframes ping { from { transform: scale(.6); opacity: .9; } to { transform: scale(2); opacity: 0; } }
-.impl__lens figcaption { color: var(--lilac); font-family: var(--hand); font-size: 23px; font-weight: 600; }
+.lens text { font-family: var(--body); font-weight: 700; }
+.lens__box { stroke-dasharray: 9 7; }
+.impl__lens figcaption { color: var(--lilac); font-size: 15px; }
 .impl__cards { grid-column: 7 / span 6; align-self: center; display: grid; gap: 26px; }
-.impl-card { position: relative; padding: 28px 28px 26px; border: 3px solid var(--paper); border-radius: var(--wobble); background: rgba(251, 244, 228, .06); }
-.impl-card:nth-child(2) { rotate: .8deg; }
+.impl-card { padding: 28px; border: 1px solid rgba(251, 244, 228, .22); border-radius: 18px; background: rgba(251, 244, 228, .05); }
 .impl-card .h3 { margin-bottom: 16px; }
-.impl-card__icon { position: absolute; top: -22px; right: 22px; display: grid; place-items: center; width: 50px; height: 50px; border: 3px solid var(--ink); border-radius: 50%; background: var(--glow); }
-.impl-card__icon svg { width: 28px; height: 28px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .chips { display: flex; flex-wrap: wrap; gap: 9px; }
-.chips li { padding: 6px 14px 7px; border: 2px solid var(--ink); border-radius: 999px 999px 999px 4px; background: var(--paper); color: var(--ink); font-weight: 700; font-size: 15px; line-height: 1.2; box-shadow: 0 3px 0 var(--ink); transition: transform .3s var(--pop), background-color .3s; }
-.chips li:nth-child(3n+2) { background: var(--fern); }
-.chips li:nth-child(3n+3) { background: var(--pink-soft); }
-.chips li:hover { transform: translateY(-3px) rotate(-3deg); }
-.impl-card .hand { margin-top: 18px; color: var(--glow); font-size: 24px; }
+.chips li { padding: 6px 13px; border: 1px solid rgba(251, 244, 228, .3); border-radius: 999px; color: var(--paper); font-weight: 600; font-size: 15px; line-height: 1.2; }
+.impl-card__note { margin-top: 18px; color: var(--lilac); font-size: 15px; }
 @media (max-width: 960px) { .impl__lens, .impl__cards { grid-column: 1 / -1; } }
 
 /* ---------- 04 · results (#shows) ---------- */
 .results { padding: var(--sy) 0; background-color: var(--paper-2); background-image: linear-gradient(rgba(95, 127, 63, .1) 1px, transparent 1px), linear-gradient(90deg, rgba(95, 127, 63, .1) 1px, transparent 1px); background-size: 28px 28px; }
 .results > .edge { --edge: var(--paper-2); }
 .notes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(26px, 3.4vw, 44px) clamp(22px, 3vw, 40px); margin-top: clamp(48px, 7vw, 84px); }
-.note { --r: 0deg; grid-column: span 2; position: relative; display: grid; align-content: start; gap: 10px; padding: 40px 26px 26px 50px; border: 2.5px solid var(--ink); border-radius: 6px 10px 8px 12px; background-color: var(--card); background-image: linear-gradient(90deg, transparent 32px, rgba(240, 163, 176, .9) 32px 34px, transparent 34px), repeating-linear-gradient(180deg, transparent 0 29px, rgba(80, 120, 170, .16) 29px 30px); box-shadow: 6px 7px 0 var(--ink); rotate: var(--r); transition: rotate .4s var(--pop), transform .4s var(--pop), box-shadow .4s; }
-.note:nth-child(1) { --r: -1.6deg; } .note:nth-child(2) { --r: 1.1deg; } .note:nth-child(3) { --r: -.7deg; } .note:nth-child(4) { --r: 1.5deg; grid-column: 2 / span 2; } .note:nth-child(5) { --r: -1.2deg; }
-.note:hover { rotate: 0deg; transform: translateY(-5px); box-shadow: 8px 12px 0 var(--ink); }
-.note::before { content: ""; position: absolute; top: -13px; left: 50%; width: 92px; height: 26px; margin-left: -46px; background: var(--tape); rotate: var(--tr, -3deg); }
-.note:nth-child(1) { --tape: rgba(255, 122, 28, .55); } .note:nth-child(2) { --tape: rgba(169, 201, 109, .75); --tr: 4deg; } .note:nth-child(3) { --tape: rgba(207, 195, 240, .85); } .note:nth-child(4) { --tape: rgba(240, 163, 176, .75); --tr: 3deg; } .note:nth-child(5) { --tape: rgba(248, 241, 147, .9); }
-.note__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.note__icon { width: 54px; height: 54px; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.note__num { font-family: var(--display); font-style: italic; font-weight: 600; font-size: 30px; color: var(--ink-soft); }
+.note { grid-column: span 2; display: grid; align-content: start; gap: 10px; padding: 24px 26px 26px; border: 1px solid rgba(46, 42, 36, .16); border-radius: 16px; background: var(--card); box-shadow: 0 18px 40px -30px rgba(46, 42, 36, .5); }
+.note:nth-child(4) { grid-column: 2 / span 2; }
+.note__num { color: var(--moss-deep); font-family: var(--display); font-weight: 600; font-size: 17px; }
 .note p { color: var(--ink-soft); font-size: 17px; }
-.status { justify-self: start; display: inline-flex; align-items: center; gap: 7px; margin-top: 6px; padding: 3px 14px 5px; border: 2px dashed var(--ink-soft); border-radius: 999px; color: var(--ink-soft); font-family: var(--hand); font-size: 22px; font-weight: 700; line-height: 1.1; }
-.status svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.status--test { border-style: solid; border-color: var(--ink); background: var(--fern); color: var(--ink); }
-.status--talk { border-style: solid; border-color: var(--ink); background: var(--lilac); color: var(--ink); }
-.results__foot { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: clamp(48px, 6vw, 72px); color: var(--moss-deep); text-align: center; }
-.results__foot svg { width: 46px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.status { justify-self: start; display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--ink-soft); font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, #c4b89f); }
+.status--test { --dot: var(--moss); }
+.status--talk { --dot: #9b8bd0; }
+.results__foot { margin-top: clamp(40px, 5vw, 60px); color: var(--ink-soft); font-style: italic; text-align: center; }
 @media (max-width: 1000px) { .notes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .note, .note:nth-child(4) { grid-column: auto; } .note:nth-child(5) { grid-column: 1 / -1; max-width: 560px; justify-self: center; } }
 @media (max-width: 640px) { .notes { grid-template-columns: minmax(0, 1fr); } .note:nth-child(5) { max-width: none; } }
 
@@ -363,70 +304,47 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 .extras > .edge { --edge: var(--sage); }
 .extras__head { display: grid; gap: 16px; max-width: 760px; }
 .extras__head .kicker { color: var(--moss-deep); }
-.extras__title { font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; font-weight: 700; font-size: clamp(36px, 4.2vw, 58px); line-height: 1; letter-spacing: -.02em; }
+.extras__title { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 700; font-size: clamp(36px, 4.2vw, 58px); line-height: 1; letter-spacing: -.02em; }
 .extras__by { color: var(--moss-deep); font-weight: 700; }
 .crew { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 22px; margin-top: clamp(40px, 6vw, 64px); }
-.mate { display: grid; justify-items: center; align-content: start; gap: 10px; padding: 28px 16px 24px; border: 3px solid var(--ink); border-radius: var(--wobble); background: var(--card); box-shadow: 6px 7px 0 var(--ink); text-align: center; transition: transform .35s var(--pop), box-shadow .35s; }
-.mate:nth-child(odd) { rotate: -.8deg; } .mate:nth-child(even) { rotate: .9deg; }
-.mate:hover { transform: translateY(-6px); box-shadow: 8px 12px 0 var(--ink); }
-.mate__avatar { position: relative; display: grid; place-items: center; width: 108px; height: 108px; margin-bottom: 8px; border: 3px solid var(--ink); border-radius: 50%; background: var(--c, var(--fern)); font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; font-weight: 750; font-size: 36px; letter-spacing: -.02em; }
-.mate__leaf { position: absolute; top: -12px; right: -8px; width: 42px; rotate: 18deg; }
-.mate__orbit { position: absolute; inset: -16px; opacity: 0; transition: opacity .3s; }
-.mate__orbit svg { position: absolute; top: -6px; left: 50%; width: 34px; margin-left: -17px; overflow: visible; }
-.mate:hover .mate__orbit { opacity: 1; animation: orbit 2.6s linear infinite; }
-@keyframes orbit { to { transform: rotate(360deg); } }
-.mate__name { font-weight: 800; font-size: 18px; line-height: 1.25; }
+.mate { display: grid; justify-items: center; align-content: start; gap: 8px; padding: 26px 16px 22px; border: 1px solid rgba(46, 42, 36, .14); border-radius: 18px; background: var(--card); text-align: center; }
+.mate__avatar { display: grid; place-items: center; width: 88px; height: 88px; margin-bottom: 8px; border-radius: 50%; background: var(--moss); color: var(--paper); font-family: var(--display); font-weight: 600; font-size: 30px; letter-spacing: -.01em; }
+.mate__name { font-weight: 700; font-size: 18px; line-height: 1.25; }
 .mate__bio { color: var(--ink-soft); font-size: 15px; line-height: 1.35; }
-.pack { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 24px 48px; align-items: center; margin-top: clamp(56px, 7vw, 88px); padding: clamp(26px, 3.4vw, 44px); border: 3px solid var(--ink); border-radius: var(--wobble); background: var(--paper); box-shadow: 8px 9px 0 var(--ink); }
+.pack { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 24px 48px; align-items: start; margin-top: clamp(56px, 7vw, 88px); padding: clamp(26px, 3.4vw, 44px); border: 1px solid rgba(46, 42, 36, .14); border-radius: 18px; background: var(--paper); }
 .pack__head { display: grid; gap: 10px; }
-.pack__head .hand { color: var(--ball); }
-.checklist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; }
-.checklist li { display: flex; align-items: center; gap: 12px; font-weight: 700; }
-.checklist li::before { content: ""; flex: none; width: 22px; height: 22px; border: 2.5px solid var(--ink); border-radius: 6px 4px 7px 5px; background: var(--card); }
-.checklist small { color: var(--ink-soft); font-family: var(--hand); font-size: 19px; font-weight: 600; }
-.flowers { position: absolute; left: 0; right: 0; top: -66px; z-index: 2; height: 70px; pointer-events: none; }
-.flowers svg { position: absolute; bottom: -6px; width: 48px; }
+.checklist li:first-child { padding-top: 0; }
+.checklist li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid rgba(46, 42, 36, .12); font-weight: 600; }
+.checklist li:last-child { border-bottom: 0; }
+.checklist small { color: var(--ink-soft); font-size: 15px; font-weight: 400; }
 @media (max-width: 1100px) { .crew { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .crew { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } .pack { grid-template-columns: minmax(0, 1fr); } .checklist { grid-template-columns: minmax(0, 1fr); } .mate__avatar { width: 92px; height: 92px; font-size: 30px; } }
+@media (max-width: 760px) { .crew { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } .pack { grid-template-columns: minmax(0, 1fr); } .mate__avatar { width: 76px; height: 76px; font-size: 26px; } }
 
 /* ---------- footer ---------- */
 .foot { padding: clamp(80px, 10vw, 130px) 0 34px; overflow-x: clip; background: linear-gradient(180deg, var(--night-deep) 0%, var(--night) 100%); color: var(--paper); }
 .foot > .edge { --edge: var(--night-deep); overflow: visible; }
-.foot__moon { right: 12%; top: 16%; width: clamp(64px, 7vw, 110px); }
+.foot__moon { right: 12%; top: 16%; width: clamp(64px, 7vw, 110px); box-shadow: 0 0 40px 10px rgba(255, 241, 199, .22); }
 .foot__possum { position: absolute; z-index: 3; left: 5%; top: -58px; width: clamp(120px, 12vw, 180px); pointer-events: none; }
 .foot__sway { transform-box: view-box; transform-origin: 88px 34px; animation: sway 4.4s ease-in-out infinite alternate; }
 @keyframes sway { from { rotate: -5deg; } to { rotate: 5deg; } }
-.zz { font-family: var(--hand); font-weight: 700; fill: var(--glow); animation: zz 3.6s ease-in-out infinite; }
-.zz--2 { animation-delay: 1.2s; } .zz--3 { animation-delay: 2.4s; }
-@keyframes zz { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(18px, 26px); } }
-.foot__word { position: relative; z-index: 2; margin-top: clamp(80px, 12vw, 150px); color: var(--moon); font-family: var(--display); font-variation-settings: "SOFT" 100, "WONK" 1; font-weight: 750; font-size: clamp(56px, 12vw, 190px); line-height: 1; letter-spacing: -.035em; text-align: center; white-space: nowrap; text-shadow: 0 0 40px rgba(255, 241, 199, .25); }
-.foot__cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 24px; margin-top: clamp(48px, 7vw, 80px); padding-top: 32px; border-top: 2px dashed rgba(251, 244, 228, .3); }
+.foot__word { position: relative; z-index: 2; margin-top: clamp(80px, 12vw, 150px); color: var(--moon); font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 650; font-size: clamp(56px, 12vw, 190px); line-height: 1; letter-spacing: -.035em; text-align: center; white-space: nowrap; text-shadow: 0 0 40px rgba(255, 241, 199, .25); }
+.foot__cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 24px; margin-top: clamp(48px, 7vw, 80px); padding-top: 32px; border-top: 1px solid rgba(251, 244, 228, .2); }
 .foot__col { display: grid; gap: 12px; align-content: start; justify-items: start; }
-.foot__col h2 { color: var(--fern); font-weight: 800; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; }
-.foot__col a { font-weight: 700; text-decoration: none; }
-.foot__col .squiggle::after { opacity: 0; transition: opacity .25s; }
-.foot__col .squiggle:hover::after { opacity: 1; }
+.foot__col h2 { color: var(--fern); font-weight: 700; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; }
+.foot__col a { font-weight: 600; text-decoration: none; }
+.foot__col a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .foot__top { justify-self: end; }
 .foot__legal { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; margin-top: 44px; color: rgba(251, 244, 228, .7); font-size: 15px; }
-.foot__legal .hand { color: var(--lilac); font-size: 22px; }
 @media (max-width: 760px) { .foot__cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } .foot__top { grid-column: 1 / -1; justify-self: start; } .foot__moon { top: 13%; right: 8%; } }
 
 /* ---------- reveal on scroll ---------- */
 @media (prefers-reduced-motion: no-preference) {
-  .js [data-reveal] { opacity: 0; translate: 0 34px; transition: opacity .8s ease, translate .9s var(--pop); transition-delay: calc(var(--i, 0) * 90ms); }
+  .js [data-reveal] { opacity: 0; translate: 0 16px; transition: opacity .7s ease, translate .7s ease; }
   .js [data-reveal].is-in { opacity: 1; translate: 0 0; }
-  .hero__name > span { animation: letter-in 1s var(--pop) both; animation-delay: calc(.2s + var(--i) * .07s); }
-  .hero__name > span:hover { animation: wiggle .7s ease; }
-  .hero__swoosh path { stroke-dasharray: 520; stroke-dashoffset: 520; animation: draw 1s .85s ease-out forwards; }
-  .hero__note { animation: note-in 1s .35s var(--pop) both; }
 }
-@keyframes letter-in { from { opacity: 0; transform: translateY(.45em) rotate(-10deg); } }
-@keyframes wiggle { 25% { transform: rotate(-8deg) translateY(-6px); } 60% { transform: rotate(6deg); } }
-@keyframes draw { to { stroke-dashoffset: 0; } }
-@keyframes note-in { from { opacity: 0; transform: translateY(30px) rotate(3deg); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
-  .trail__drone, .shooting { display: none; }
+  .trail__drone { display: none; }
 }
 </style>
 </head>
@@ -465,22 +383,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
       <rect x="40" y="40" width="50" height="24" rx="11" fill="#f4b3bd" stroke="#2e2a24" stroke-width="3.5"/>
       <circle cx="80" cy="52" r="6.5" fill="#2e2a24"/><circle cx="80" cy="52" r="3.3" fill="#4a6a96"/><circle cx="81.8" cy="50.2" r="1.5" fill="#fff"/>
     </symbol>
-    <symbol id="leaf" viewBox="0 0 48 48">
-      <path d="M8 42C10 24 22 10 42 6C42 26 30 40 8 42Z" fill="#a9c96d" stroke="#2e2a24" stroke-width="3" stroke-linejoin="round"/>
-      <path d="M8 42C18 32 26 22 36 13" fill="none" stroke="#2e2a24" stroke-width="2.5" stroke-linecap="round"/>
-    </symbol>
-    <symbol id="sparkle" viewBox="0 0 20 20"><path d="M10 0C11 7 13 9 20 10C13 11 11 13 10 20C9 13 7 11 0 10C7 9 9 7 10 0Z"/></symbol>
-    <symbol id="daisy" viewBox="0 0 48 70">
-      <path d="M24 70C24 54 22 44 24 30" fill="none" stroke="#41602c" stroke-width="3" stroke-linecap="round"/>
-      <path d="M24 56C16 50 10 52 8 46C16 44 22 48 24 56Z" fill="#a9c96d" stroke="#2e2a24" stroke-width="2"/>
-      <g fill="#fffaf0" stroke="#2e2a24" stroke-width="2"><ellipse cx="24" cy="14" rx="5" ry="9"/><ellipse cx="24" cy="34" rx="5" ry="9"/><ellipse cx="14" cy="24" rx="9" ry="5"/><ellipse cx="34" cy="24" rx="9" ry="5"/></g>
-      <circle cx="24" cy="24" r="6" fill="#f8d24a" stroke="#2e2a24" stroke-width="2"/>
-    </symbol>
-    <symbol id="tulip" viewBox="0 0 48 70">
-      <path d="M24 70C24 56 25 46 24 34" fill="none" stroke="#41602c" stroke-width="3" stroke-linecap="round"/>
-      <path d="M25 58C32 50 40 52 42 46C34 44 27 50 25 58Z" fill="#a9c96d" stroke="#2e2a24" stroke-width="2"/>
-      <path d="M12 14L18 22L24 10L30 22L36 14C38 28 32 36 24 36C16 36 10 28 12 14Z" fill="#f0a3b0" stroke="#2e2a24" stroke-width="2" stroke-linejoin="round"/>
-    </symbol>
   </defs>
 </svg>
 
@@ -500,7 +402,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
     </ul>
   </nav>
   <div class="nav__end">
-    <a class="btn nav__cta" href="#shows"><span class="btn__ball" aria-hidden="true"></span>View Results</a>
     <button class="btn btn--paper nav__toggle" type="button" popovertarget="site-menu">Menu</button>
   </div>
   <div class="menu" id="site-menu" popover>
@@ -525,11 +426,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   <div class="hero__layer" data-depth=".5" aria-hidden="true">
     <div class="stars"></div>
     <div class="stars stars--twinkle"></div>
-    <svg class="sparkle" style="left:38%;top:16%;--s:18px;--d:3.2s"><use href="#sparkle"/></svg>
-    <svg class="sparkle" style="left:52%;top:9%;--s:12px;--d:2.4s"><use href="#sparkle"/></svg>
-    <svg class="sparkle" style="left:88%;top:44%;--s:14px;--d:3.8s"><use href="#sparkle"/></svg>
-    <svg class="sparkle" style="left:6%;top:12%;--s:13px;--d:2.9s"><use href="#sparkle"/></svg>
-    <span class="shooting"></span>
   </div>
   <div class="hero__layer" data-depth=".42" aria-hidden="true"><div class="moon hero__moon"></div></div>
   <div class="hero__layer" data-depth=".3" aria-hidden="true">
@@ -540,26 +436,22 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   <div class="hero__layer" data-depth=".16" aria-hidden="true"><div class="hill hill--trees"></div></div>
   <div class="hero__layer" data-depth=".1" aria-hidden="true"><div class="hill hill--mid"><svg viewBox="0 0 1440 320" preserveAspectRatio="none"><path d="M0 120C220 50 420 104 640 80C860 56 1060 130 1260 100C1350 86 1400 90 1440 96V320H0Z"/></svg></div></div>
   <div class="hero__layer" aria-hidden="true"><div class="hill hill--near"><svg viewBox="0 0 1440 320" preserveAspectRatio="none"><path d="M0 150C260 70 520 126 760 104C1000 82 1240 150 1440 110V320H0Z"/></svg></div></div>
-  <div class="fireflies" data-count="16" aria-hidden="true"></div>
+  <div class="fireflies" data-count="10" aria-hidden="true"></div>
 
   <!-- the parent drone with the child riding piggyback; the child flies off to the ball as you scroll -->
   <div class="flock" aria-hidden="true">
     <div class="flock__bob">
       <svg class="flock__parent" viewBox="0 0 260 150"><use href="#drone-parent"/></svg>
-      <span class="flock__label flock__label--parent"><svg viewBox="0 0 50 46"><path d="M46 40C30 40 14 30 8 8M8 8l-2 12M8 8l11 6"/></svg>parent UAV</span>
       <div class="flock__child">
         <span class="flock__beam"></span>
         <svg viewBox="0 0 130 80"><use href="#drone-child"/></svg>
-        <span class="flock__label flock__label--child">child UAV, riding piggyback<svg viewBox="0 0 48 40"><path d="M44 6C30 6 14 14 10 34M10 34l-3-11M10 34l9-8"/></svg></span>
       </div>
     </div>
   </div>
 
-  <span class="hero__ball" aria-hidden="true"><span class="hero__found">found it!</span></span>
+  <span class="hero__ball" aria-hidden="true"></span>
 
   <button class="hero__possum" type="button" aria-label="Poke the opossum">
-    <span class="hero__hint" aria-hidden="true">psst… poke me</span>
-    <span class="hero__bubble" aria-hidden="true">*plays dead*</span>
     <span class="possum-flip">
       <svg class="possum" viewBox="0 0 240 180" aria-hidden="true">
         <ellipse class="possum__shadow" cx="118" cy="170" rx="88" ry="8" fill="rgba(0,0,0,.2)"/>
@@ -596,16 +488,16 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   </button>
 
   <div class="hero__content">
-    <p class="kicker hero__kicker"><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#leaf"/></svg>UC Berkeley · EECS 106A · Fall 2026</p>
+    <p class="kicker hero__kicker">UC Berkeley · EECS 106A · Fall 2026</p>
     <h1 class="hero__title" id="opening-title" aria-label="Project Opossum">
       <span class="hero__project" aria-hidden="true">Project</span>
-      <span class="hero__name" aria-hidden="true"><span style="--i:0">O</span><span style="--i:1">p</span><span style="--i:2">o</span><span style="--i:3">s</span><span style="--i:4">s</span><span style="--i:5">u</span><span style="--i:6">m</span><svg class="hero__swoosh" viewBox="0 0 500 30" preserveAspectRatio="none"><path d="M6 22C110 6 250 30 494 9"/></svg></span>
+      <span class="hero__name" aria-hidden="true">Opossum</span>
     </h1>
     <div class="hero__note">
       <p class="lead">An end-to-end autonomous aerial deployment and cooperative search system. A parent UAV and a lightweight child UAV designed to work together.</p>
       <div class="hero__actions">
-        <a class="btn" href="#shows"><span class="btn__ball" aria-hidden="true"></span>View results</a>
-        <a class="squiggle" href="#journey">Explore the design</a>
+        <a class="btn" href="#shows">View results</a>
+        <a class="link" href="#journey">Explore the design</a>
       </div>
     </div>
   </div>
@@ -613,14 +505,12 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 
 <!-- 01 · the idea -->
 <section class="idea" aria-labelledby="idea-title">
-  <div class="fireflies" data-count="12" aria-hidden="true"></div>
+  <div class="fireflies" data-count="6" aria-hidden="true"></div>
   <div class="wrap">
-    <p class="kicker" data-reveal><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#leaf"/></svg>01 · The big idea</p>
     <h2 class="idea__title" id="idea-title" data-reveal>Opossums carry their young on their backs. <em>Our parent drone does the same.</em></h2>
     <ol class="steps">
       <li class="step" data-reveal style="--i:0">
         <div class="step__art" aria-hidden="true">
-          <span class="step__n">1</span>
           <svg viewBox="0 0 300 300">
             <circle cx="70" cy="70" r="2" fill="#fff"/><circle cx="230" cy="60" r="2.5" fill="#fff"/><circle cx="200" cy="110" r="1.6" fill="#fff"/>
             <g transform="translate(45 112)"><svg width="210" height="121" viewBox="0 0 260 150"><use href="#drone-parent"/></svg></g>
@@ -633,7 +523,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
       </li>
       <li class="step" data-reveal style="--i:1">
         <div class="step__art" aria-hidden="true">
-          <span class="step__n">2</span>
           <svg viewBox="0 0 300 300">
             <g transform="translate(26 150)"><svg width="160" height="92" viewBox="0 0 260 150"><use href="#drone-parent"/></svg></g>
             <g transform="translate(150 58) rotate(-10)"><svg width="104" height="64" viewBox="0 0 130 80"><use href="#drone-child"/></svg></g>
@@ -647,7 +536,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
       </li>
       <li class="step" data-reveal style="--i:2">
         <div class="step__art" aria-hidden="true">
-          <span class="step__n">3</span>
           <svg viewBox="0 0 300 300">
             <g stroke="#7fb04f" stroke-width="3" stroke-linecap="round"><path d="M40 60l4-9M90 230l-3-9M230 70l4-9M250 210l-4-9M60 170l3-8M180 250l3-9M130 40l-3-8M270 140l-4-8M30 120l3-8"/></g>
             <g stroke="#4b7a30" stroke-width="3" stroke-linecap="round"><path d="M70 100l-4-8M200 150l4-8M150 270l-3-8M110 190l3-8M240 110l-3-8"/></g>
@@ -671,10 +559,8 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   <div class="topo" aria-hidden="true"></div>
   <div class="wrap">
     <header class="sec-head">
-      <p class="kicker" data-reveal><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#leaf"/></svg>02 · Design</p>
       <h2 class="h2" id="journey-title" data-reveal>System Design</h2>
       <p class="lead" data-reveal>Two aerial platforms, designed around different payload, power and computing requirements.</p>
-      <p class="hand sec-head__note" aria-hidden="true">follow the flight path ↓</p>
     </header>
 
     <div class="trail">
@@ -684,7 +570,7 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
         <li class="stop">
           <span class="stop__pin" aria-hidden="true">01</span>
           <article class="stop__card" data-reveal>
-            <figure class="polaroid" style="--tape:rgba(240,163,176,.75)">
+            <figure class="polaroid">
               <div class="polaroid__img" style="--bg:#dbe7f2">
                 <svg viewBox="0 0 160 120" aria-hidden="true">
                   <g stroke="#2e2a24" stroke-linecap="round" stroke-linejoin="round">
@@ -696,10 +582,9 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
                     <rect x="69" y="49" width="22" height="22" rx="2" fill="#fbf4e4" stroke-width="2"/>
                     <path d="M72 52h6v6h-6zM82 62h6v6h-6zM72 64h4v4h-4z" fill="#2e2a24" stroke="none"/>
                   </g>
-                  <text x="132" y="68" font-size="20" fill="#2e2a24" style="font-family:var(--hand);font-weight:700">7″</text>
+                  <text x="132" y="68" font-size="20" fill="#2e2a24" style="font-family:var(--body);font-weight:700">7″</text>
                 </svg>
               </div>
-              <figcaption class="polaroid__cap">photo coming soon</figcaption>
             </figure>
             <div class="stop__text">
               <p class="stop__tag">Airframe &amp; propulsion</p>
@@ -711,7 +596,7 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
         <li class="stop">
           <span class="stop__pin" aria-hidden="true">02</span>
           <article class="stop__card" data-reveal>
-            <figure class="polaroid" style="--tape:rgba(169,201,109,.8)">
+            <figure class="polaroid">
               <div class="polaroid__img" style="--bg:#f9e0e3">
                 <svg viewBox="0 0 160 120" aria-hidden="true">
                   <g transform="translate(40 8)"><svg width="80" height="49" viewBox="0 0 130 80"><use href="#drone-child"/></svg></g>
@@ -721,7 +606,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
                   <path d="M20 104l3-8M40 104l-2-7M118 104l3-8M140 104l-3-7M60 104l2-6" stroke="#41602c" stroke-width="2.5" stroke-linecap="round"/>
                 </svg>
               </div>
-              <figcaption class="polaroid__cap">photo coming soon</figcaption>
             </figure>
             <div class="stop__text">
               <p class="stop__tag">Lightweight design</p>
@@ -733,7 +617,7 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
         <li class="stop">
           <span class="stop__pin" aria-hidden="true">03</span>
           <article class="stop__card" data-reveal>
-            <figure class="polaroid" style="--tape:rgba(207,195,240,.9)">
+            <figure class="polaroid">
               <div class="polaroid__img" style="--bg:#2f5f8f">
                 <svg viewBox="0 0 160 120" aria-hidden="true">
                   <g stroke="rgba(255,255,255,.14)" stroke-width="1"><path d="M0 20H160M0 40H160M0 60H160M0 80H160M0 100H160M20 0V120M40 0V120M60 0V120M80 0V120M100 0V120M120 0V120M140 0V120"/></g>
@@ -744,7 +628,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
                   <path d="M18 104H142M18 100v8M142 100v8" stroke="#fbf4e4" stroke-width="2" stroke-linecap="round"/>
                 </svg>
               </div>
-              <figcaption class="polaroid__cap">photo coming soon</figcaption>
             </figure>
             <div class="stop__text">
               <p class="stop__tag">CAD &amp; fabrication</p>
@@ -756,7 +639,7 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
         <li class="stop">
           <span class="stop__pin" aria-hidden="true">04</span>
           <article class="stop__card" data-reveal>
-            <figure class="polaroid" style="--tape:rgba(255,122,28,.55)">
+            <figure class="polaroid">
               <div class="polaroid__img" style="--bg:#fde7c4">
                 <svg viewBox="0 0 160 120" aria-hidden="true">
                   <g stroke="#2e2a24" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
@@ -769,7 +652,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
                   </g>
                 </svg>
               </div>
-              <figcaption class="polaroid__cap">photo coming soon</figcaption>
             </figure>
             <div class="stop__text">
               <p class="stop__tag">Power &amp; communication</p>
@@ -781,7 +663,7 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
         <li class="stop">
           <span class="stop__pin" aria-hidden="true">05</span>
           <article class="stop__card" data-reveal>
-            <figure class="polaroid" style="--tape:rgba(248,241,147,.95)">
+            <figure class="polaroid">
               <div class="polaroid__img" style="--bg:#e3e9cc">
                 <svg viewBox="0 0 160 120" aria-hidden="true">
                   <path d="M20 92L56 70H140L104 92Z" fill="#fbf4e4" stroke="#2e2a24" stroke-width="3" stroke-linejoin="round"/>
@@ -792,7 +674,6 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
                   <path d="M83 46V64M77 58l6 6 6-6" fill="none" stroke="#ff7a1c" stroke-width="2.8" stroke-dasharray="3 5" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
               </div>
-              <figcaption class="polaroid__cap">photo coming soon</figcaption>
             </figure>
             <div class="stop__text">
               <p class="stop__tag">Relative localization</p>
@@ -810,10 +691,9 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 <section id="dome" class="impl" aria-labelledby="dome-title">
   <div class="edge edge--trees" aria-hidden="true"></div>
   <div class="stars" aria-hidden="true"></div>
-  <div class="fireflies" data-count="20" aria-hidden="true"></div>
+  <div class="fireflies" data-count="12" aria-hidden="true"></div>
   <div class="wrap impl__grid">
     <header class="impl__head">
-      <p class="kicker" data-reveal><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#leaf"/></svg>03 · Implementation</p>
       <h2 class="h2" id="dome-title" data-reveal>Implementation <span class="impl__sub">Perception · Control &amp; Autonomy</span></h2>
     </header>
 
@@ -852,33 +732,29 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
           <circle cx="268" cy="148" r="25" fill="#ff7a1c" stroke="#2e2a24" stroke-width="3"/>
           <circle cx="260" cy="139" r="7" fill="#ffd5ad"/>
           <path d="M246 156C258 162 282 160 290 146" fill="none" stroke="#c85305" stroke-width="2.5" stroke-linecap="round"/>
-          <circle class="lens__ping" cx="268" cy="148" r="25" fill="none" stroke="#f8f193" stroke-width="2"/>
           <path class="lens__box" d="M232 112H304V184H232Z" fill="none" stroke="#f8f193" stroke-width="3"/>
           <rect x="232" y="92" width="46" height="20" rx="3" fill="#f8f193"/>
           <text x="240" y="107" font-size="13" fill="#2e2a24">ball</text>
-          <rect class="lens__scan" x="0" y="0" width="400" height="80" fill="url(#lens-scan)"/>
           <g stroke="#fff" stroke-width="2" opacity=".8" fill="none"><circle cx="200" cy="200" r="14"/><path d="M200 168v18M200 214v18M168 200h18M214 200h18"/></g>
           <rect width="400" height="400" fill="url(#lens-vignette)"/>
         </g>
       </svg>
-      <figcaption>a drone's-eye view (artist's impression)</figcaption>
+      <figcaption>Illustration: the ArUco marker and the ball, as the camera should detect them.</figcaption>
     </figure>
 
     <div class="impl__cards">
       <article class="impl-card" data-reveal>
-        <span class="impl-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M7 21h10M12 17v4M7 9l3 2-3 2M12 13h4"/></svg></span>
         <h3 class="h3">System &amp; Software</h3>
         <ul class="chips">
           <li>ROS 2</li><li>PX4</li><li>MAVROS</li><li>micro-ROS</li><li>ESP32 firmware</li><li>Camera streaming</li><li>Custom RViz interface</li>
         </ul>
       </article>
       <article class="impl-card" data-reveal style="--i:1">
-        <span class="impl-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></span>
         <h3 class="h3">Localization &amp; Mission Logic</h3>
         <ul class="chips">
           <li>Camera calibration</li><li>ArUco pose estimation</li><li>Coordinate transformations</li><li>Ball detection</li><li>Cooperative mission orchestration</li>
         </ul>
-        <p class="hand">Detailed implementation to be added.</p>
+        <p class="impl-card__note">Detailed implementation to be added.</p>
       </article>
     </div>
   </div>
@@ -889,43 +765,42 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   <div class="edge edge--b" aria-hidden="true"></div>
   <div class="wrap">
     <header class="sec-head">
-      <p class="kicker" data-reveal><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#leaf"/></svg>04 · Results</p>
       <h2 class="h2" id="shows-title" data-reveal>Experimental Results</h2>
       <p class="lead" data-reveal>Flight testing, perception performance and lessons from system integration.</p>
     </header>
     <ul class="notes">
       <li class="note" data-reveal>
-        <div class="note__top"><svg class="note__icon" viewBox="0 0 54 54" aria-hidden="true"><path d="M8 40C4 26 18 14 30 22C40 28 50 18 46 10" stroke-dasharray="2 6"/><rect x="18" y="34" width="18" height="9" rx="4"/><path d="M14 33h26M14 30v6M40 30v6"/></svg><span class="note__num">01</span></div>
+        <div class="note__top"><span class="note__num">01</span></div>
         <h3 class="h3">Flight Tests</h3>
         <p>Position hold, flight duration and trajectory tracking. Add recorded tests and videos.</p>
-        <span class="status"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l2-6 9-9 4 4-9 9zM12 4l4 4"/></svg>Data to add</span>
+        <span class="status">Data to add</span>
       </li>
       <li class="note" data-reveal style="--i:1">
-        <div class="note__top"><svg class="note__icon" viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="27" r="20"/><circle cx="27" cy="27" r="8" fill="#ff7a1c"/><path d="M27 2v8M27 44v8M2 27h8M44 27h8"/></svg><span class="note__num">02</span></div>
+        <div class="note__top"><span class="note__num">02</span></div>
         <h3 class="h3">Perception &amp; Localization</h3>
         <p>Marker detection, ball detection and pose-estimation performance.</p>
-        <span class="status"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l2-6 9-9 4 4-9 9zM12 4l4 4"/></svg>Data to add</span>
+        <span class="status">Data to add</span>
       </li>
       <li class="note" data-reveal style="--i:2">
-        <div class="note__top"><svg class="note__icon" viewBox="0 0 54 54" aria-hidden="true"><path d="M6 18h10l4-6h14l4 6h10v26H6z"/><circle cx="27" cy="30" r="9"/><circle cx="27" cy="30" r="3"/><path d="M42 23h1"/></svg><span class="note__num">03</span></div>
+        <div class="note__top"><span class="note__num">03</span></div>
         <h3 class="h3">Camera Integration</h3>
         <p>RGB and depth capture verified independently; remote streaming remained a challenge in the local Jetson test.</p>
         <span class="status status--test">Integration test</span>
       </li>
       <li class="note" data-reveal>
-        <div class="note__top"><svg class="note__icon" viewBox="0 0 54 54" aria-hidden="true"><path d="M3 48L20 18l9 14 7-10 15 26z"/><path d="M36 22V6l10 4-10 4"/></svg><span class="note__num">04</span></div>
+        <div class="note__top"><span class="note__num">04</span></div>
         <h3 class="h3">Engineering Challenges</h3>
         <p>Weight, power, communication reliability and flight stability.</p>
         <span class="status status--talk">Discussion</span>
       </li>
       <li class="note" data-reveal style="--i:1">
-        <div class="note__top"><svg class="note__icon" viewBox="0 0 54 54" aria-hidden="true"><path d="M27 50V24"/><path d="M27 32C27 20 18 14 8 14c0 12 8 18 19 18z" fill="#a9c96d"/><path d="M27 26c0-10 8-16 18-16 0 10-7 16-18 16z" fill="#a9c96d"/><path d="M14 50h26"/></svg><span class="note__num">05</span></div>
+        <div class="note__top"><span class="note__num">05</span></div>
         <h3 class="h3">Conclusion &amp; Future Work</h3>
         <p>Summarize achieved objectives, limitations and the next steps toward autonomous recovery.</p>
         <span class="status status--talk">Discussion</span>
       </li>
     </ul>
-    <p class="results__foot hand" data-reveal><svg viewBox="0 0 46 30" aria-hidden="true"><path d="M2 24C14 26 30 20 40 6M40 6l-11 2M40 6l1 11"/></svg>Measured results and demonstration media will be added by the project team.</p>
+    <p class="results__foot" data-reveal>Measured results and demonstration media will be added by the project team.</p>
   </div>
 </section>
 
@@ -934,22 +809,21 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   <div class="edge" aria-hidden="true"></div>
   <div class="wrap">
     <header class="extras__head">
-      <p class="kicker" data-reveal><svg viewBox="0 0 48 48" aria-hidden="true"><use href="#leaf"/></svg>05 · Extra (Resources)</p>
+      <p class="kicker" data-reveal>Extra (Resources)</p>
       <h2 class="extras__title" id="live-title" data-reveal>Team &amp; Materials</h2>
       <p class="extras__by" data-reveal>UC Berkeley · EECS 106A · Fall 2026</p>
       <p class="lead" data-reveal>A collaborative robotics project spanning mechanical design, embedded systems, computer vision and autonomous flight.</p>
     </header>
     <ul class="crew">
-      <li class="mate" data-reveal style="--i:0"><span class="mate__avatar" style="--c:#a9c96d" aria-hidden="true">MA<svg class="mate__leaf" viewBox="0 0 48 48"><use href="#leaf"/></svg><span class="mate__orbit"><svg viewBox="0 0 130 80"><use href="#drone-child"/></svg></span></span><span class="mate__name">Michael Alfaro</span><span class="mate__bio">Biography and contributions to add</span></li>
-      <li class="mate" data-reveal style="--i:1"><span class="mate__avatar" style="--c:#f0a3b0" aria-hidden="true">JL<svg class="mate__leaf" viewBox="0 0 48 48"><use href="#leaf"/></svg><span class="mate__orbit"><svg viewBox="0 0 130 80"><use href="#drone-child"/></svg></span></span><span class="mate__name">Jaehyun (Jay) Lim</span><span class="mate__bio">Biography and contributions to add</span></li>
-      <li class="mate" data-reveal style="--i:2"><span class="mate__avatar" style="--c:#ffb36b" aria-hidden="true">EL<svg class="mate__leaf" viewBox="0 0 48 48"><use href="#leaf"/></svg><span class="mate__orbit"><svg viewBox="0 0 130 80"><use href="#drone-child"/></svg></span></span><span class="mate__name">Eric Lind</span><span class="mate__bio">Biography and contributions to add</span></li>
-      <li class="mate" data-reveal style="--i:3"><span class="mate__avatar" style="--c:#cfc3f0" aria-hidden="true">GM<svg class="mate__leaf" viewBox="0 0 48 48"><use href="#leaf"/></svg><span class="mate__orbit"><svg viewBox="0 0 130 80"><use href="#drone-child"/></svg></span></span><span class="mate__name">Guari Mutha</span><span class="mate__bio">Biography and contributions to add</span></li>
-      <li class="mate" data-reveal style="--i:4"><span class="mate__avatar" style="--c:#f8f193" aria-hidden="true">DP<svg class="mate__leaf" viewBox="0 0 48 48"><use href="#leaf"/></svg><span class="mate__orbit"><svg viewBox="0 0 130 80"><use href="#drone-child"/></svg></span></span><span class="mate__name">Diego Padilla</span><span class="mate__bio">Biography and contributions to add</span></li>
+      <li class="mate" data-reveal style="--i:0"><span class="mate__avatar" aria-hidden="true">MA</span><span class="mate__name">Michael Alfaro</span><span class="mate__bio">Biography and contributions to add</span></li>
+      <li class="mate" data-reveal style="--i:1"><span class="mate__avatar" aria-hidden="true">JL</span><span class="mate__name">Jaehyun (Jay) Lim</span><span class="mate__bio">Biography and contributions to add</span></li>
+      <li class="mate" data-reveal style="--i:2"><span class="mate__avatar" aria-hidden="true">EL</span><span class="mate__name">Eric Lind</span><span class="mate__bio">Biography and contributions to add</span></li>
+      <li class="mate" data-reveal style="--i:3"><span class="mate__avatar" aria-hidden="true">GM</span><span class="mate__name">Guari Mutha</span><span class="mate__bio">Biography and contributions to add</span></li>
+      <li class="mate" data-reveal style="--i:4"><span class="mate__avatar" aria-hidden="true">DP</span><span class="mate__name">Diego Padilla</span><span class="mate__bio">Biography and contributions to add</span></li>
     </ul>
     <div class="pack" data-reveal>
       <div class="pack__head">
         <h3 class="h3">Additional Materials</h3>
-        <p class="hand">packing the backpack…</p>
       </div>
       <!-- Add the repository link, bill of materials, CAD files, equations and technical documentation here (turn each item into a link). -->
       <ul class="checklist">
@@ -967,17 +841,9 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 <footer id="footer" class="foot">
   <div class="edge edge--trees" aria-hidden="true"></div>
   <div class="stars" aria-hidden="true"></div>
-  <div class="flowers" aria-hidden="true">
-    <svg style="left:3%" viewBox="0 0 48 70"><use href="#daisy"/></svg>
-    <svg style="left:7%;width:38px" viewBox="0 0 48 70"><use href="#tulip"/></svg>
-    <svg style="left:31%;width:34px" viewBox="0 0 48 70"><use href="#daisy"/></svg>
-    <svg style="left:58%" viewBox="0 0 48 70"><use href="#tulip"/></svg>
-    <svg style="left:84%;width:40px" viewBox="0 0 48 70"><use href="#daisy"/></svg>
-    <svg style="left:89%" viewBox="0 0 48 70"><use href="#tulip"/></svg>
-  </div>
   <div class="stars stars--twinkle" aria-hidden="true"></div>
   <div class="moon foot__moon" aria-hidden="true"></div>
-  <div class="fireflies" data-count="14" aria-hidden="true"></div>
+  <div class="fireflies" data-count="8" aria-hidden="true"></div>
   <svg class="foot__possum" viewBox="0 0 180 290" aria-hidden="true">
     <path d="M-20 36C30 28 90 40 200 26" stroke="#7a5638" stroke-width="13" stroke-linecap="round" fill="none"/>
     <path d="M30 32C26 18 34 8 44 6C46 18 40 28 30 32Z" fill="#a9c96d" stroke="#2e2a24" stroke-width="2.5"/>
@@ -995,19 +861,16 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
       <ellipse cx="74" cy="226" rx="5" ry="3" fill="#f0a3b0" opacity=".7"/><ellipse cx="100" cy="226" rx="5" ry="3" fill="#f0a3b0" opacity=".7"/>
       <ellipse cx="87" cy="258" rx="6" ry="5" fill="#f0a3b0" stroke="#2e2a24" stroke-width="2.4"/>
     </g>
-    <text class="zz" x="116" y="232" font-size="30">z</text>
-    <text class="zz zz--2" x="132" y="250" font-size="24">z</text>
-    <text class="zz zz--3" x="146" y="266" font-size="18">z</text>
   </svg>
   <div class="wrap">
     <p class="foot__word">O - Opossum</p>
     <div class="foot__cols">
-      <nav class="foot__col" aria-label="Footer"><h2>Project</h2><a class="squiggle" href="#opening">Introduction</a><a class="squiggle" href="#journey">Design</a><a class="squiggle" href="#dome">Implementation</a></nav>
-      <div class="foot__col"><h2>Documentation</h2><a class="squiggle" href="#shows">Results</a><a class="squiggle" href="#live">Team &amp; Materials</a></div>
+      <nav class="foot__col" aria-label="Footer"><h2>Project</h2><a href="#opening">Introduction</a><a href="#journey">Design</a><a href="#dome">Implementation</a></nav>
+      <div class="foot__col"><h2>Documentation</h2><a href="#shows">Results</a><a href="#live">Team &amp; Materials</a></div>
       <div class="foot__col"><h2>UC Berkeley</h2><p>EECS 106A · Fall 2026</p></div>
-      <div class="foot__col foot__top"><a class="btn btn--paper" href="#opening"><span class="btn__ball" aria-hidden="true"></span>Fly back to the top</a></div>
+      <div class="foot__col foot__top"><a href="#opening">Back to top ↑</a></div>
     </div>
-    <p class="foot__legal"><span>© 2026 Project Opossum</span><span class="hand">goodnight, little drones</span></p>
+    <p class="foot__legal"><span>© 2026 Project Opossum</span></p>
   </div>
 </footer>
 
@@ -1080,7 +943,7 @@ safe('reveal', () => {
 /* hero: parallax, and the child drone leaving its parent to find the ball */
 const hero = $('.hero'), layers = $$('.hero [data-depth]');
 const flock = $('.flock'), child = $('.flock__child'), beam = $('.flock__beam'), ball = $('.hero__ball');
-const possum = $('.hero__possum'), childLabel = $('.flock__label--child');
+const possum = $('.hero__possum');
 let heroH = 1, toBall = { x: 0, y: 0 };
 const measureHero = () => {
   heroH = hero.offsetHeight;
@@ -1098,8 +961,6 @@ const updateHero = () => {
   child.style.translate = `${(toBall.x * e).toFixed(1)}px ${(toBall.y * e + hop).toFixed(1)}px`;
   child.style.rotate = `${(Math.sin(Math.PI * p) * -16).toFixed(1)}deg`;
   beam.style.opacity = clamp((p - .75) / .25, 0, 1);
-  childLabel.style.opacity = clamp(1 - p * 4, 0, 1);
-  ball.classList.toggle('is-found', p > .97);
   possum.style.setProperty('--look', (-6 + e * 30).toFixed(1));
 };
 
