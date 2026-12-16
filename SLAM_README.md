@@ -48,7 +48,7 @@ In `ros_workspace/src/opossum_gcs/config/gcs.yaml`, under `child_slam`:
 | Parameter | Set it to |
 |---|---|
 | `platform_height` | Height of the platform top above the ground with the parent landed. **Measure it.** |
-| `parent_state_topic` | The parent's MAVROS state (`/state`): the tags are used only while the parent is disarmed, since the child launches off it in the air. `''`: always |
+| `parent_state_topic` | The parent's MAVROS state (`/mavros/state`): the tags are used only while the parent is disarmed, since the child launches off it in the air. `''`: always |
 | `platform_half_size` | Half the width of the platform top |
 | `parent_radius` | Radius around the platform centre covered by the parent's body |
 | `camera_offset`, `camera_yaw_deg` | Same as `child_vision` |

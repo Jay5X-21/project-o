@@ -50,7 +50,7 @@ Child:  ESP32 firmware (child/firmware/main/main.c): /gcs/drone_<id>/command and
         slides off the parent it jumps to the height above the ground. The child's heights here
         are all of that kind: search and wait heights above the ground, docking heights above
         the platform. Platform fixes from child_vision: /gcs/vision/drone_<id>/platform (local N, E, Up).
-Parent: PX4 through MAVROS on its Jetson (parent_mavros: '' when MAVROS is at the root):
+Parent: PX4 through MAVROS on its Jetson (parent_mavros: /mavros; '' if MAVROS is at the root):
         state, extended_state, local_position/pose, setpoint_position/local, set_mode,
         cmd/arming, cmd/command. MAVROS topics are ENU (x East, y North); converted here.
 Ball:   geometry_msgs/PoseStamped with the ball's position in the seeing drone's own local

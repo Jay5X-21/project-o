@@ -80,20 +80,21 @@ ros2 launch realsense2_camera rs_launch.py \
 #    PX4's TELEM port (SER_TEL2_BAUD); gcs_url is the QGC laptop's address on this network.
 tmux new -s mavros
 ros2 run mavros mavros_node --ros-args \
-  -p fcu_url:=/dev/ttyTHS1:115200 -p gcs_url:=udp://@10.42.10.216:14550
+  -p fcu_url:=/dev/ttyTHS1:115200 -p gcs_url:=udp://@10.42.10.218:14550
 
 # 3. OpenVINS, the way you start it for the parent's EKF2 (session `vins`), if you fly with it.
 
-# 4. Ask PX4 for its position, attitude and landed state often enough
-ros2 service list | grep message_interval          # use the name it prints below
-ros2 service call /set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 32, message_rate: 30.0}"
-ros2 service call /set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 31, message_rate: 50.0}"
-ros2 service call /set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 245, message_rate: 5.0}"
+# 4. Ask PX4 for its position, attitude and landed state often enough. Required: by default
+#    the position comes every ~2 s, and grid_flight / the coordinator need it within 0.5 s.
+#    Again after every PX4 reboot.
+ros2 service call /mavros/set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 32, message_rate: 30.0}"
+ros2 service call /mavros/set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 31, message_rate: 50.0}"
+ros2 service call /mavros/set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 245, message_rate: 5.0}"
 
-# 5. Checks
-ros2 topic hz /local_position/pose                  # ~30 (near 0.5: the serial link is too slow)
-ros2 topic echo --once /state                       # connected: true, armed: false
-ros2 topic echo --once /extended_state              # landed_state: 1 (on the ground): the e-stop uses it
+# 5. Checks (MAVROS run like this puts everything under /mavros)
+ros2 topic hz /mavros/local_position/pose           # ~30 (near 0.5: step 4 didn't take)
+ros2 topic echo --once /mavros/state                # connected: true, armed: false
+ros2 topic echo --once /mavros/extended_state       # landed_state: 1 (on the ground): the e-stop uses it
 ros2 topic hz /camera/camera/infra1/image_rect_raw  # ~30
 
 # 6. Parent SLAM: map, mosaic and debug log per flight, on the Jetson
@@ -123,7 +124,7 @@ ros2 launch opossum_gcs vision.launch.py
 # Terminal 3: checks
 ros2 topic echo --once /drone_1/state                         # disarmed
 ros2 topic hz /drone_1/camera/image_raw/compressed            # the camera's frame rate
-ros2 topic echo --once /state                                 # the parent's MAVROS state reaches this machine
+ros2 topic echo --once /mavros/state                          # the parent's MAVROS state reaches this machine
 ros2 service call /coordinator/status std_srvs/srv/Trigger    # ... ready=yes
 ```
 
@@ -141,7 +142,7 @@ aborts. Emergency for the child:
 `ros2 topic pub --once /gcs/drone_1/command std_msgs/msg/String "{data: COMMAND_KILL}"`.
 
 `child_slam` starts its log when the child arms and closes it at the disarm after landing;
-`parent_slam` does the same with the parent. With `parent_state_topic: /state`, the child's
+`parent_slam` does the same with the parent. With `parent_state_topic: /mavros/state`, the child's
 SLAM ignores the platform tags while the parent is armed (they'd be in the air at the launch).
 
 ### After

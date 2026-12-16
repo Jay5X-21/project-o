@@ -22,7 +22,7 @@ every frame the SLAM processed (lossless), the MAVROS pose and prior it was give
 result and timing, all MAVROS poses and state changes, events and the final map. Replay it
 on a laptop, no ROS: ros2 run parent_slam replay <that folder> (replay.py).
 
-Subscribes (MAVROS in mavros_namespace, '' when it runs at the root as on our Jetson)
+Subscribes (MAVROS in mavros_namespace: /mavros on our Jetson, '' if it runs at the root)
     <image_topic>                      sensor_msgs/Image (or CompressedImage if `compressed`)
     <camera_info_topic>                sensor_msgs/CameraInfo
     <mavros>/local_position/pose       geometry_msgs/PoseStamped (ENU): the prior
@@ -86,7 +86,7 @@ class ParentSlam(Node):
             self.param_values[name] = value
             return value
 
-        mavros = p('mavros_namespace', '').rstrip('/')
+        mavros = p('mavros_namespace', '/mavros').rstrip('/')
         image_topic = p('image_topic', '/camera/camera/infra1/image_rect_raw')
         info_topic = p('camera_info_topic', '/camera/camera/infra1/camera_info')
         compressed = p('compressed', False)

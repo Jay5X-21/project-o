@@ -56,7 +56,7 @@ coordinator:
     # Drones
     child_id: 1                       # DRONE_ID in the child firmware
     parent_name: drone_2              # the parent's name on the vision topics
-    parent_mavros: ''                 # '' = MAVROS at the root (/state, /local_position/pose), as on our Jetson
+    parent_mavros: /mavros            # /mavros/state, /mavros/local_position/pose on our Jetson; '' = the root
 
     # map: a confirmed ball is only marked, both sweeps run to the end.
     # search: the first confirmed ball ends both sweeps (then the same return and landing).
@@ -277,7 +277,7 @@ child_slam:
     camera_offset: [0.0, 0.0335788, 0.0]
     dictionary: DICT_4X4_50
     use_tags: true
-    parent_state_topic: /state  # parent's MAVROS state: tags only while the parent is disarmed
+    parent_state_topic: /mavros/state  # parent's MAVROS state: tags only while it is disarmed
                                 #   (the child launches off it in the air). '' = always
     platform_marker_ids: [2, 4, 3, 6]   # same as child_vision
     platform_marker_size: 0.02794

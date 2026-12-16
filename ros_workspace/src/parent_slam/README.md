@@ -68,10 +68,10 @@ You need Python 3 with numpy and opencv-python.
 
 ## MAVROS pose rate
 
-The SLAM needs `/local_position/pose` at camera rate. It uses that pose to start its map at
+The SLAM needs `/mavros/local_position/pose` at camera rate. It uses that pose to start its map at
 the right height and heading, and to keep it level. Check:
 ```bash
-ros2 topic hz /local_position/pose      # want 30 or more; 0.5 means PX4 sends it every 2 s
+ros2 topic hz /mavros/local_position/pose      # want 30 or more; 0.5 means PX4 sends it every 2 s
 ```
 On 2026-12-09 it came every 2.06 s. So only a quarter of frames had a pose, and the map started
 from a pose up to 2 s old. PX4 decides how often it sends each message, link by link. In QGC,
@@ -81,11 +81,10 @@ Parameters:
 - set its port's baud rate (`SER_TEL2_BAUD`) to 921600, and use the same baud in MAVROS's
   `fcu_url`. At 57600, PX4 has to slow every message down.
 
-Reboot PX4. Or ask for the rate from the Jetson. Look up the service's name with
-`ros2 service list | grep message_interval`, then:
+Reboot PX4. Or ask for the rate from the Jetson (again after every PX4 reboot):
 ```bash
-ros2 service call /set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 32, message_rate: 30.0}"
-ros2 service call /set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 31, message_rate: 50.0}"
+ros2 service call /mavros/set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 32, message_rate: 30.0}"
+ros2 service call /mavros/set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 31, message_rate: 50.0}"
 ```
 (32 is the position, 31 the attitude.)
 
@@ -147,7 +146,7 @@ What the log shows:
 
 - **Camera mount.** `camera_yaw_deg: 0.0` means the camera looks straight down with the top of
   the image toward the nose. Fly north and then east. `ros2 topic echo /parent_slam/pose` should
-  move like `/local_position/pose` (x North, y East here; MAVROS's x is East). If the SLAM path is
+  move like `/mavros/local_position/pose` (x North, y East here; MAVROS's x is East). If the SLAM path is
   turned relative to PX4's, or "from the EKF" keeps growing as you fly, set `camera_yaw_deg` to
   how far the image top is turned clockwise from the nose. Then set `camera_offset` to the lens
   position.
@@ -164,7 +163,7 @@ All of them are in `config/parent_slam.yaml`:
 
 | Setting | Default | |
 |---|---|---|
-| `mavros_namespace` | `''` | MAVROS at the root (`/local_position/pose`, `/state`), as on our Jetson; `/mavros` otherwise |
+| `mavros_namespace` | `/mavros` | as `ros2 run mavros mavros_node` on our Jetson; `''` if MAVROS runs at the root |
 | `image_topic`, `camera_info_topic` | infra1 | `compressed: true` for a `CompressedImage` topic |
 | `require_armed` | `true` | `false` maps all the time (carrying it by hand); disarms still start new files |
 | `mosaic_dir` | `~/opossum_mosaics` | |
@@ -182,9 +181,9 @@ All of them are in `config/parent_slam.yaml`:
 | Topic | Type | |
 |---|---|---|
 | in: `/camera/camera/infra1/image_rect_raw`, `.../camera_info` | `Image`, `CameraInfo` | |
-| in: `/local_position/pose` | `PoseStamped` | starts the map, keeps its tilt and scale honest |
-| in: `/state` | `mavros_msgs/State` | arm: new flight; disarm: save |
-| in: `/global_position/gp_origin` | `geographic_msgs/GeoPointStamped` | written to the `.json` if present |
+| in: `/mavros/local_position/pose` | `PoseStamped` | starts the map, keeps its tilt and scale honest |
+| in: `/mavros/state` | `mavros_msgs/State` | arm: new flight; disarm: save |
+| in: `/mavros/global_position/gp_origin` | `geographic_msgs/GeoPointStamped` | written to the `.json` if present |
 | out: `/parent_slam/pose`, `/path` | `PoseStamped`, `Path` | frame `parent/local`: x North, y East, z Up |
 | out: `/parent_slam/state` | `String` | `idle`, `waiting`, `tracking`, `lost` |
 | out: `/parent_slam/saved` | `String` | path of each mosaic saved at a disarm |
@@ -227,7 +226,7 @@ ros2 run parent_slam cube_flight                # asks for Enter, then flies
 The parent-only grid search test: take off to 3 m, fly a 30 x 30 ft lawnmower forward and to
 the right of the nose (6 lanes 1.83 m apart, at most `--spacing` 2 m, 0.5 m/s), come back over
 the takeoff spot, AUTO.LAND. If PX4 hasn't disarmed it 5 s after it reports the drone on the
-ground (`/extended_state`), it force-disarms it (`--disarm-wait`, `-1` = never). Same safety as
+ground (`/mavros/extended_state`), it force-disarms it (`--disarm-wait`, `-1` = never). Same safety as
 `cube_flight`: leaving OFFBOARD hands it to you, stale position / fence / missed waypoint lands
 where it is, Ctrl-C lands where it is. About 2.8 min in the air.
 

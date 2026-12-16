@@ -29,7 +29,7 @@ Safety
   - Ctrl-C: AUTO.LAND where it is.
   - If this script dies, PX4's offboard-loss failsafe takes over (COM_OBL_RC_ACT).
 
-MAVROS in --mavros ('' = the root namespace, as on our Jetson; e.g. /mavros):
+MAVROS in --mavros (/mavros, as `ros2 run mavros mavros_node` on our Jetson; '' = the root):
     in:  <ns>/state, <ns>/local_position/pose     out: <ns>/setpoint_position/local
     services: <ns>/set_mode, <ns>/cmd/arming
 """
@@ -275,7 +275,7 @@ def main():
     ap.add_argument('--tolerance', type=float, default=0.15, help='corner reached within this, m')
     ap.add_argument('--leg-timeout', type=float, default=15.0, help='s past the planned leg time before landing')
     ap.add_argument('--fence', type=float, default=1.0, help='m outside the cube before landing')
-    ap.add_argument('--mavros', default='', help="MAVROS namespace ('' = root, e.g. /mavros)")
+    ap.add_argument('--mavros', default='/mavros', help="MAVROS namespace (default /mavros, '' = root)")
     ap.add_argument('--yes', action='store_true', help='take off without waiting for Enter')
     ap.add_argument('--dry-run', action='store_true', help='print the plan and exit')
     args, ros_args = ap.parse_known_args()
@@ -291,7 +291,8 @@ def main():
     node = CubeFlight(args.mavros)
     executor = SingleThreadedExecutor()
     executor.add_node(node)
-    threading.Thread(target=executor.spin, daemon=True).start()
+    spinner = threading.Thread(target=executor.spin, daemon=True)
+    spinner.start()
     log = node.get_logger()
     flight = Flight(node, args)
     code = 0
@@ -345,7 +346,10 @@ def main():
             log.warn('Cancelled')
     finally:
         node.target = None
+        # Stop the spin thread before tearing ROS down: shutting down under a spinning
+        # executor aborts the process ("terminate called without an active exception").
         executor.shutdown()
+        spinner.join(timeout=2.0)
         node.destroy_node()
         rclpy.try_shutdown()
     return code
