@@ -52,3 +52,30 @@ def test_carrot_waits_for_a_lagging_drone():
     assert c.waiting and c.point == pytest.approx((0.9, 0.0, 0.0))
     c.step((0.5, 0.0, 0.0), 1.0)
     assert not c.waiting and distance(c.point, (1.9, 0.0, 0.0)) < 1e-9
+
+
+def test_square_spiral_covers_the_search_radius():
+    import math
+    import sys
+    import types
+    # drone_utils imports MAVROS service types; stub them so this runs without ROS.
+    srv = types.ModuleType('mavros_msgs.srv')
+    srv.CommandBool = srv.CommandLong = srv.SetMode = object
+    sys.modules.setdefault('mavros_msgs', types.ModuleType('mavros_msgs'))
+    sys.modules.setdefault('mavros_msgs.srv', srv)
+    from opossum_gcs.drone_utils import square_spiral
+
+    points = square_spiral((1.0, -2.0), 0.5, 1.5)
+    assert points[0] == (1.0, -2.0)
+    assert len(points) == 1 + 3 * 5
+    # every point within the radius is within step / sqrt(2) of the path (the child's camera sees
+    # +-0.48 m from 1 m up, so a 0.5 m step finds the platform)
+    def to_path(x, y):
+        best = math.inf
+        for (ax, ay), (bx, by) in zip(points, points[1:]):
+            dx, dy = bx - ax, by - ay
+            t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+            best = min(best, math.hypot(ax + t * dx - x, ay + t * dy - y))
+        return best
+    worst = max(to_path(1.0 + i * 0.05, -2.0 + j * 0.05) for i in range(-30, 31) for j in range(-30, 31))
+    assert worst <= 0.5 / math.sqrt(2) + 1e-9

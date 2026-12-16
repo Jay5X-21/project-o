@@ -14,13 +14,14 @@ Headings are radians clockwise from North (PX4 NED yaw).
 import math
 import time
 
-from mavros_msgs.srv import CommandBool, SetMode
+from mavros_msgs.srv import CommandBool, CommandLong, SetMode
 
 from opossum_gcs.geometry import quaternion_to_yaw, wrap_angle, yaw_to_quaternion
 
 # What `from opossum_gcs.drone_utils import *` brings in.
-__all__ = ['MissionFrame', 'distance', 'step_toward', 'search_route', 'enu_to_local', 'local_to_enu',
-           'heading_from_enu', 'enu_orientation', 'retry', 'call_parent', 'parent_set_mode', 'parent_arm']
+__all__ = ['MissionFrame', 'distance', 'step_toward', 'search_route', 'square_spiral', 'enu_to_local',
+           'local_to_enu', 'heading_from_enu', 'enu_orientation', 'retry', 'call_parent', 'parent_set_mode',
+           'parent_arm', 'parent_force_disarm']
 
 
 class MissionFrame:
@@ -111,6 +112,26 @@ def search_route(area, side, height, lane_spacing, lane_gap):
     return outbound, sweep
 
 
+def square_spiral(center, step, radius):
+    """Points to fly through when looking for something near `center` (x, y): the centre, then
+    squares of half-width step, 2 step, ... up to radius around it, each closed back on its
+    first corner. Every point inside `radius` is within step / sqrt(2) of the path, so a camera
+    that sees at least that far to each side misses nothing there."""
+    if step <= 0 or radius < 0:
+        raise ValueError('square_spiral: step > 0 and radius >= 0 needed')
+
+    cx, cy = center
+    points = [(cx, cy)]
+    rings = int(math.floor(radius / step + 1e-9))
+
+    for i in range(1, rings + 1):
+        r = i * step
+        corners = [(cx + r, cy - r), (cx + r, cy + r), (cx - r, cy + r), (cx - r, cy - r)]
+        points += corners + [corners[0]]
+
+    return points
+
+
 # MAVROS (ENU) <-> local (North, East, Up)
 def enu_to_local(x, y, z):
     return y, x, z
@@ -182,3 +203,16 @@ def parent_arm(node):
 
     call_parent(node, node.arming_client, request)
     node.get_logger().info('Parent arm request')
+
+
+# E-stop: MAV_CMD_COMPONENT_ARM_DISARM (400) with param2 = 21196 disarms even when PX4 thinks it
+# is flying, so the motors stop at once. Only for a parent that is down: in the air it falls.
+# Needs node.command_client on <mavros>/cmd/command.
+def parent_force_disarm(node):
+    request = CommandLong.Request()
+    request.command = 400
+    request.param1 = 0.0
+    request.param2 = 21196.0
+
+    call_parent(node, node.command_client, request)
+    node.get_logger().warn('Parent force-disarm (e-stop) request')

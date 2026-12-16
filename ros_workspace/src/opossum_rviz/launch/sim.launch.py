@@ -39,8 +39,9 @@ def generate_launch_description():
                  'ball': ParameterValue(LaunchConfiguration('ball')),
                  'heading_deg': ParameterValue(LaunchConfiguration('heading_deg')),
              }]),
+        # The sim's MAVROS is under /mavros; on the Jetson it is at the root (gcs.yaml: '').
         Node(package='opossum_gcs', executable='coordinator', name='coordinator', output='screen',
-             parameters=[gcs_config]),
+             parameters=[gcs_config, {'parent_mavros': '/mavros'}]),
         Node(package='opossum_gcs', executable='viz_node', name='viz', output='screen',
              parameters=[gcs_config]),
         Node(package='rviz2', executable='rviz2', name='rviz2', output='screen',

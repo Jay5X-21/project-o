@@ -76,12 +76,15 @@ ros2 topic pub --once /gcs/mission/start std_msgs/msg/Empty
 
 The child's annotated camera feed is on `/gcs/vision/drone_2/debug` (view it with `rqt_image_view`).
 
-### Ball-search mission (coordinator)
+### Dual-drone grid search (coordinator)
 
-`opossum_gcs/coordinator.py` flies the ball search: the child takes off from the parent's
-platform and sweeps the left half of the 40 x 40 ft field, the parent (PX4 through MAVROS on
-its Jetson) sweeps the right half, and when either camera finds the pink ball the parent comes
-down low next to it with the child hovering above. Then the parent lands, then the child.
+`opossum_gcs/coordinator.py` flies both drones: the parent (PX4 through MAVROS on its Jetson)
+takes off carrying the child and hovers; the child launches off its platform; the child sweeps
+the left half of the 40 x 40 ft field and the parent the right half; the parent flies back,
+lands and is e-stopped (disarmed, force-disarmed if PX4 hasn't); then the child lands on its
+platform, guided by the tags. `mission_mode: map` marks a ball and keeps sweeping, `search`
+stops at the first one. Startup commands for both machines, and the parent-only grid test:
+[DUAL_GRID.md](DUAL_GRID.md).
 Its settings are the `coordinator` section of `config/gcs.yaml`; there are no defaults in the
 code, so a parameter missing from the file stops the node with its name. Start the mission from
 the RViz panel (START MISSION) or with:
@@ -91,7 +94,7 @@ ros2 launch opossum_gcs coordinator.launch.py
 ros2 action send_goal /coordinator/mission opossum_interfaces/action/Mission "{child_id: 1}" --feedback
 ```
 
-The ball comes from `vision_node` on `/gcs/vision/<d>/ball`, one node per camera
+The ball (optional: without it the mission just maps) comes from `vision_node` on `/gcs/vision/<d>/ball`, one node per camera
 (`ros2 launch opossum_gcs vision.launch.py parent:=true`):
 
 * **Parent** (`ball_detection: colour`): the RealSense colour image from `realsense2_camera`.

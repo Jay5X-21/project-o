@@ -97,6 +97,14 @@ class SlamNode(Node):
         camera_offset = p('camera_offset', [0.0, 0.0, 0.0])
         dictionary = p('dictionary', 'DICT_4X4_50')
         self.use_tags = p('use_tags', True)
+        # With the parent's MAVROS state topic here (e.g. /state), the platform tags are used only
+        # while the parent is disarmed: tags seen on a parent carrying the child in the air would
+        # pin the map at the wrong height (ground_slam assumes the platform sits platform_height
+        # above the ground). '' = always use them.
+        parent_state_topic = p('parent_state_topic', '')
+        self.parent_armed = None        # None until the parent's state arrives
+        self.parent_state_time = None
+        self.tags_allowed = None
         platform_ids = p('platform_marker_ids', [0, 1, 2, 3])
         platform_offset = p('platform_marker_offset', 0.06)
         platform_rotations = p('platform_marker_rotations_deg', [0.0, 0.0, 0.0, 0.0])
@@ -150,6 +158,10 @@ class SlamNode(Node):
         self.create_subscription(Vector3, self.topics['position'], self.on_position, qos_profile_sensor_data)
         self.create_subscription(Vector3, self.topics['attitude'], self.on_attitude, qos_profile_sensor_data)
         self.create_subscription(String, self.topics['state'], self.on_state, 10)
+        if self.use_tags and parent_state_topic:
+            from mavros_msgs.msg import State     # only needed for this
+            self.topics['parent_state'] = parent_state_topic
+            self.create_subscription(State, parent_state_topic, self.on_parent_state, qos_profile_sensor_data)
         image_type = CompressedImage if compressed else Image
         self.create_subscription(image_type, image_topic, self.on_image, LATEST)
 
@@ -225,6 +237,25 @@ class SlamNode(Node):
         self.rpy_time = time.monotonic()
         if self.flight_log is not None:
             self.flight_log.pose(kind='attitude', v=list(self.rpy))
+
+    def on_parent_state(self, msg):
+        self.parent_armed = bool(msg.armed)
+        self.parent_state_time = time.monotonic()
+
+    def tags_usable(self):
+        """May the platform tags go into the SLAM now? Always, unless parent_state_topic is set:
+        then only while the parent's latest state (under 5 s old) says disarmed."""
+        if 'parent_state' not in self.topics:
+            return True
+        fresh = self.parent_state_time is not None and time.monotonic() - self.parent_state_time < 5.0
+        allowed = fresh and not self.parent_armed
+        if allowed != self.tags_allowed:
+            self.tags_allowed = allowed
+            why = ('parent disarmed' if allowed else
+                   'parent armed (flying)' if fresh else f'no parent state on {self.topics["parent_state"]}')
+            self.get_logger().info(f'Platform tags {"on" if allowed else "off"}: {why}')
+            self.event('tags', allowed=allowed, why=why)
+        return allowed
 
     def on_state(self, msg):
         state = msg.data.strip().lower()
@@ -422,7 +453,7 @@ class SlamNode(Node):
         t = stamp.sec + stamp.nanosec * 1e-9
 
         tags = tag_ids = None
-        if self.use_tags:
+        if self.use_tags and self.tags_usable():
             pts = aruco.platform_points(self.detector.detect(gray), self.layout)
             if pts is not None:
                 tags, tag_ids = pts[:2], [int(i) for i in pts[2]]

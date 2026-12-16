@@ -11,6 +11,16 @@ Parent: mimics MAVROS on the Jetson
        in:  /mavros/setpoint_position/local, /mavros/set_mode, /mavros/cmd/arming,
             /mavros/cmd/command (force disarm = kill: the parent falls)
        out: /mavros/state, /mavros/local_position/pose
+Air launch and landing on the parent: the child rides on the parent's platform (it moves with
+       the parent while resting on it), can take off from it in the air, and can land back on it.
+       The child's Up is a downward distance sensor: height above whatever is under it (the
+       parent's platform while it is over the parent, else the ground), and PX4 holds that
+       reading at the setpoint, so it jumps when the child slides off or onto the parent. While the child is
+       over the parent, its camera "sees" the platform tags: /gcs/vision/<child>/platform, like
+       child_vision. child_drift ([N, E] m, reached after 2 min of flight) shifts the child's
+       reported position away from the truth, as its optical flow does.
+       /mavros/extended_state carries PX4's landed state. parent_auto_disarm: false keeps the
+       parent armed after it lands (PX4's COM_DISARM_LAND off), to try the coordinator's e-stop.
 Ball:  a pink ball in the field. A drone "sees" it while it is inside that drone's camera
        footprint and publishes it on /gcs/vision/<drone>/ball, in the drone's own local
        frame (N, E, Up), like the vision node.
@@ -34,7 +44,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from geometry_msgs.msg import PointStamped, PoseStamped, Vector3
-from mavros_msgs.msg import State
+from mavros_msgs.msg import ExtendedState, State
 from mavros_msgs.srv import CommandBool, CommandLong, SetMode
 from std_msgs.msg import Empty, Int8, String
 
@@ -45,10 +55,14 @@ FALL_SPEED = 3.0         # m/s, unpowered drop (simplified)
 LAND_SPEED = 0.7         # m/s, PX4 MPC_LAND_SPEED
 CLIMB_SPEED = 1.0        # m/s
 YAW_RATE = math.radians(90.0)
-FIRMWARE_TAKEOFF = 1.5   # m, MISSION_TAKEOFF_ALT_M in the firmware (absolute, child local frame)
+FIRMWARE_TAKEOFF = 1.5   # m, MISSION_TAKEOFF_ALT_M in the firmware (child local Up: distance-sensor height)
+PARENT_RADIUS = 0.25     # m: the child's distance sensor sees the parent (not the ground) within this
 OFFBOARD_TIMEOUT = 0.5   # s, PX4 COM_OF_LOSS_T
 BALL_RADIUS = 0.11
 CLOSE_CALL = 0.5         # m, 3D distance between airborne drones that counts as a close call
+STACKED = 0.3            # m: child within this of straight above the parent = launch or landing, not a close call
+TAG_RANGE = (0.03, 1.6)  # m above the platform where child_vision gets a platform fix
+TAG_VIEW = 0.45          # x height: how far off centre the platform may be and still be seen
 
 
 class SimDrone:
@@ -111,6 +125,8 @@ class SimNode(Node):
         self.field = list(p('field', [0.0, 12.19, -6.1, 6.1]).value)         # forward_min, forward_max, right_min, right_max
         self.fov = math.radians(p('camera_half_fov_deg', 30.0).value)        # camera footprint radius = height * tan(fov)
         self.noise = p('detection_noise', 0.03).value
+        self.drift = list(p('child_drift', [0.0, 0.0]).value)               # N, E (m) the child's position drifts
+        self.auto_disarm = p('parent_auto_disarm', True).value
         max_speed = p('max_speed', 2.0).value
         rate = p('rate', 50.0).value
 
@@ -136,6 +152,7 @@ class SimNode(Node):
 
         # Parent: MAVROS interface
         self.parent_state_pub = self.create_publisher(State, f'{mavros}/state', 10)
+        self.parent_extended_pub = self.create_publisher(ExtendedState, f'{mavros}/extended_state', 10)
         self.parent_pose_pub = self.create_publisher(PoseStamped, f'{mavros}/local_position/pose', sensor)
         self.create_subscription(PoseStamped, f'{mavros}/setpoint_position/local', self.on_parent_setpoint, 10)
         self.create_service(SetMode, f'{mavros}/set_mode', self.on_set_mode)
@@ -144,6 +161,7 @@ class SimNode(Node):
 
         # Camera detections, in each drone's local frame
         self.child_target_pub = self.create_publisher(PoseStamped, f'/gcs/vision/{c}/ball', 10)
+        self.child_platform_pub = self.create_publisher(PoseStamped, f'/gcs/vision/{c}/platform', 10)
         self.parent_target_pub = self.create_publisher(PoseStamped, f'/gcs/vision/{self.parent_name}/ball', 10)
 
         # Sim controls and outputs
@@ -158,6 +176,7 @@ class SimNode(Node):
         self.tick_count = 0
         self.create_timer(self.dt, self.tick)
         self.create_timer(0.1, self.publish_detections)
+        self.create_timer(0.05, self.publish_platform)
         self.create_timer(0.2, self.publish_parent_state)
         self.create_timer(1.0, self.publish_slow)
 
@@ -180,6 +199,7 @@ class SimNode(Node):
 
         self.child_state = 'disarmed'
         self.child_home = None
+        self.child_flight_time = 0.0
         self.child_setpoint = None
         self.mission_start = 0.0
         self.eland_start = 0.0
@@ -199,6 +219,24 @@ class SimNode(Node):
         x_min, x_max, y_min, y_max = self.field
         self.ball = [random.uniform(x_min + 1.0, x_max - 0.5), random.uniform(y_min + 0.5, y_max - 0.5)]
         self.get_logger().info(f'Ball moved to {self.ball[0]:.1f} m forward, {self.ball[1]:.1f} m right')
+
+    # Resting on the platform (motors off): it goes wherever the parent goes.
+    def child_aboard(self):
+        top = self.parent.pos[2] + self.platform_height
+        over = math.hypot(self.child.pos[0] - self.parent.pos[0], self.child.pos[1] - self.parent.pos[1]) < 0.15
+        return self.child.motion == 'off' and over and abs(self.child.pos[2] - top) < 0.03
+
+    # What the child's downward distance sensor sees under (x, y, z): the parent's platform top or the ground.
+    def surface(self, pos):
+        top = self.parent.pos[2] + self.platform_height
+        over = math.hypot(pos[0] - self.parent.pos[0], pos[1] - self.parent.pos[1]) < PARENT_RADIUS
+        return top if over and pos[2] >= top - 0.05 else 0.0
+
+    # The child's reported position: the truth plus its drift; Up from the distance sensor.
+    def child_reported(self):
+        k = min(1.0, self.child_flight_time / 120.0)
+        n, e, _ = self.child_frame.to_local(self.child.pos)
+        return n + k * self.drift[0], e + k * self.drift[1], self.child.pos[2] - self.surface(self.child.pos)
 
     # The child rests on the platform when it is over the parent, otherwise on the ground.
     def child_floor(self):
@@ -227,7 +265,7 @@ class SimNode(Node):
                 self.set_child_state('armed')
 
         elif command == 'COMMAND_DISARM':
-            if self.child.landed(self.child_floor()):
+            if self.child.landed(self.child_floor()) or self.child_state == 'killed':
                 self.child.motion = 'off'
                 self.set_child_state('disarmed')
 
@@ -255,22 +293,25 @@ class SimNode(Node):
     def on_child_control(self, msg):
         q = msg.pose.orientation
         p = msg.pose.position
-        target = list(self.child_frame.to_mission((p.x, p.y, p.z)))
-        self.child_setpoint = (target, wrap_angle(quaternion_to_yaw(q.x, q.y, q.z, q.w) - self.heading))
+        # The firmware flies to the setpoint in its own (drifted) frame; Up is a distance-sensor height.
+        n, e, _ = self.child_reported()
+        tn, te, _ = self.child_frame.to_local(self.child.pos)
+        x, y, _ = self.child_frame.to_mission((p.x - (n - tn), p.y - (e - te), 0.0))
+        self.child_setpoint = ((x, y, p.z), wrap_angle(quaternion_to_yaw(q.x, q.y, q.z, q.w) - self.heading))
 
     def child_tick(self, now):
         if self.child_state == 'mission':
             t = now - self.mission_start
-            home_n, home_e, _ = self.child_frame.to_local(self.child_home or self.child.pos)
-            climb = list(self.child_frame.to_mission((home_n, home_e, FIRMWARE_TAKEOFF)))
+            home = self.child_home or self.child.pos
+            below = self.surface(self.child.pos)     # PX4 holds the distance-sensor reading at the setpoint
 
             if t < 1.5:          # setpoint stream, offboard switch, arm
                 pass
             elif t < 6.5 or self.child_setpoint is None:   # firmware's own climb, then hover until setpoints arrive
-                self.child.track(climb)
+                self.child.track([home[0], home[1], below + FIRMWARE_TAKEOFF])
             else:
-                target, yaw = self.child_setpoint
-                self.child.track(target, yaw)
+                (x, y, up), yaw = self.child_setpoint
+                self.child.track([x, y, below + up], yaw)
 
         elif self.child_state == 'landing':
             if self.child.motion == 'track':
@@ -366,7 +407,7 @@ class SimNode(Node):
         if self.parent.landed(0.0) and self.parent.motion != 'track':
             if self.parent_landed_since is None:
                 self.parent_landed_since = now
-            elif now - self.parent_landed_since >= 1.0 and self.parent_mode == 'AUTO.LAND':
+            elif now - self.parent_landed_since >= 1.0 and self.parent_mode == 'AUTO.LAND' and self.auto_disarm:
                 self.disarm_parent()
         else:
             self.parent_landed_since = None
@@ -380,13 +421,25 @@ class SimNode(Node):
         msg.system_status = 4 if self.parent_armed else 3     # MAV_STATE_ACTIVE / STANDBY
         self.parent_state_pub.publish(msg)
 
+        ext = ExtendedState()
+        ext.landed_state = (ExtendedState.LANDED_STATE_ON_GROUND if self.parent.landed(0.0)
+                            else ExtendedState.LANDED_STATE_IN_AIR)
+        self.parent_extended_pub.publish(ext)
+
     # -------------------------------------------------------------- the loop
 
     def tick(self):
         now = self.now()
         self.child_tick(now)
         self.parent_tick(now)
+        aboard = self.child_aboard()
+        before = list(self.parent.pos)
         self.parent.step(self.dt, 0.0)
+        if aboard:
+            self.child.pos[0] += self.parent.pos[0] - before[0]
+            self.child.pos[1] += self.parent.pos[1] - before[1]
+        if self.child.motion != 'off':
+            self.child_flight_time += self.dt
         self.child.step(self.dt, self.child_floor())
         self.watch_separation(now)
 
@@ -403,6 +456,10 @@ class SimNode(Node):
                 self.closest = math.inf
             return
         gap = math.dist(self.parent.pos, self.child.pos)
+        stacked = (math.hypot(self.child.pos[0] - self.parent.pos[0], self.child.pos[1] - self.parent.pos[1]) < STACKED
+                   and self.child.pos[2] > self.parent.pos[2])
+        if stacked:          # taking off from or landing on the platform: meant to be close
+            return
         self.closest = min(self.closest, gap)
         if gap < CLOSE_CALL and now - self.last_close_call > 1.0:
             self.last_close_call = now
@@ -413,7 +470,7 @@ class SimNode(Node):
         self.event_pub.publish(String(data=text))
 
     def publish_positions(self):
-        n, e, u = self.child_frame.to_local(self.child.pos)
+        n, e, u = self.child_reported()
         self.child_position_pub.publish(Vector3(x=n, y=e, z=u))
 
         msg = PoseStamped()
@@ -457,6 +514,27 @@ class SimNode(Node):
             msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = n, e, u
             msg.pose.orientation.w = 1.0
             pub.publish(msg)
+
+
+    # child_vision's platform fix: the platform centre, from the camera, in the child's (drifted) frame.
+    def publish_platform(self):
+        top = self.parent.pos[2] + self.platform_height
+        height = self.child.pos[2] - top
+        if not TAG_RANGE[0] <= height <= TAG_RANGE[1]:
+            return
+        dx, dy = self.parent.pos[0] - self.child.pos[0], self.parent.pos[1] - self.child.pos[1]
+        if math.hypot(dx, dy) > TAG_VIEW * max(height, 0.1):
+            return
+        n, e, u = self.child_reported()
+        tn, te, tu = self.child_frame.to_local(self.child.pos)
+        pn, pe, pu = self.child_frame.to_local([self.parent.pos[0] + random.gauss(0.0, 0.005),
+                                                self.parent.pos[1] + random.gauss(0.0, 0.005), top])
+        msg = PoseStamped()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = f'{self.child_name}/local'
+        msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = pn + n - tn, pe + e - te, pu
+        msg.pose.orientation.w = 1.0
+        self.child_platform_pub.publish(msg)
 
 
 def main():
