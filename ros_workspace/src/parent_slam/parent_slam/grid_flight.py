@@ -10,7 +10,11 @@ With parent_slam running, the flight gives its own mosaic and debug log on the J
 (~/opossum_mosaics, ~/opossum_logs): arming starts them, the disarm after landing saves them.
 
 The square starts at the takeoff spot and extends forward and to the right (--side left: left)
-of where the drone faces at takeoff; the drone keeps that heading throughout. Lanes run forward
+of where the drone faces at takeoff; the drone keeps that heading throughout. PX4 often resets
+its heading estimate early in the climb (in-flight compass alignment, or OpenVINS taking over):
+the same physical heading then has a different number. So the climb follows PX4's heading
+instead of holding the number read on the ground, and the grid is laid out at the top, from
+where the nose points there (logged as "Grid laid out in the air"). Lanes run forward
 and back, evenly spaced and at most --spacing apart (30 ft at 2.0 m: 6 lanes 1.83 m apart; the
 RealSense infrared camera sees about 4-5 m across from 3 m, so neighbouring lanes overlap by
 more than half for the SLAM).
@@ -18,7 +22,8 @@ more than half for the SLAM).
   1. Waits for MAVROS and a position; refuses if the drone is already armed.
   2. Prints the plan and waits for Enter (--yes skips that).
   3. Streams a setpoint where the drone sits, switches to OFFBOARD and arms.
-  4. Climbs straight up to --height, flies each lane at --speed, then back over the takeoff spot.
+  4. Climbs straight up to --height (yaw following PX4's estimate), hovers SETTLE s, lays the
+     grid out from there, flies each lane at --speed, then back over the takeoff spot.
   5. AUTO.LAND there. PX4 disarms by itself a moment after touchdown; if it is still armed
      --disarm-wait s after PX4 reports it on the ground, it is force-disarmed (e-stop:
      MAV_CMD_COMPONENT_ARM_DISARM, 21196). Never in the air.
@@ -49,7 +54,7 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
 
 from parent_slam.cube import to_local
-from parent_slam.cube_flight import Abort, CubeFlight, Flight, until
+from parent_slam.cube_flight import RATE, Abort, CubeFlight, Flight, until
 from parent_slam.grid_plan import FEET, grid_waypoints, route_length
 
 
@@ -80,7 +85,11 @@ class GridNode(CubeFlight):
         return self.call(self.command_client, CommandLong.Request(command=400, param1=0.0, param2=21196.0))
 
 
+SETTLE = 3.0        # s hovering at the top before the grid is laid out
+
+
 class GridFlight(Flight):
+    follow_heading = False      # climb: the yaw setpoint follows PX4's heading estimate
 
     def plan(self, home, heading):
         a = self.args
@@ -108,6 +117,8 @@ class GridFlight(Flight):
             raise Abort(f'mode is now {node.mode()}: someone took over, the flight is yours', land=False)
         if not node.fresh():
             raise Abort('position is stale', land=True)
+        if self.follow_heading:
+            self.heading = node.heading     # fly_to sends self.heading as the yaw right after this
         n, e, up = node.position
         f = (n - self.home[0]) * math.cos(self.heading) + (e - self.home[1]) * math.sin(self.heading)
         r = -(n - self.home[0]) * math.sin(self.heading) + (e - self.home[1]) * math.cos(self.heading)
@@ -115,6 +126,28 @@ class GridFlight(Flight):
         out = max(-f, f - a.size, -r, r - a.size, up - self.home[2] - a.height, 0.0)
         if out > a.fence:
             raise Abort(f'{out:.2f} m outside the grid (fence {a.fence:.2f} m)', land=True)
+
+    def take_off(self):
+        """OFFBOARD, arm, straight up with the yaw following PX4's heading (a heading reset in the
+        climb then doesn't turn the drone), hover, then lay the grid out from up there."""
+        node = self.node
+        ground = self.heading
+        self.follow_heading = True
+        try:
+            super().take_off()
+            end = time.monotonic() + SETTLE
+            while time.monotonic() < end:
+                self.check()
+                node.target = (*self.corners[0], self.heading)
+                time.sleep(1.0 / RATE)
+        finally:
+            self.follow_heading = False
+        n, e, _ = node.position
+        turn = math.degrees(math.atan2(math.sin(node.heading - ground), math.cos(node.heading - ground)))
+        text = self.plan((n, e, self.home[2]), node.heading)
+        node.target = (*self.corners[0], self.heading)
+        self.log.info(f'Grid laid out in the air: PX4 heading {math.degrees(node.heading):.0f} deg, '
+                      f'{turn:+.0f} deg from the ground reading (its estimate, the drone did not turn)\n{text}')
 
     def trace(self):
         legs = len(self.corners) - 1
