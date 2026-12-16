@@ -105,10 +105,24 @@ tmux new -s coord
 ros2 launch opossum_gcs coordinator.launch.py
 ```
 
+```bash
+ros2 service call /mavros/set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 32, message_rate: 30.0}"
+ros2 service call /mavros/set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 31, message_rate: 50.0}"
+ros2 service call /mavros/set_message_interval mavros_msgs/srv/MessageInterval "{message_id: 245, message_rate: 5.0}"
+
+# 3. Restart parent_slam so it reads /mavros
+tmux send-keys -t slam C-c      # wait until `tmux ls` no longer lists slam
+tmux new -d -s slam 'ros2 launch parent_slam parent_slam.launch.py'
+```
+
 Stop everything afterwards (the SLAM saves a flight in progress):
 ```bash
 tmux send-keys -t coord C-c; tmux send-keys -t slam C-c; tmux send-keys -t cam C-c; tmux send-keys -t mavros C-c
 sync
+```
+
+```bash
+ros2 run parent_slam grid_flight --height 5.0 --size-ft 20 --spacing 2.0 --speed 0.5 --side left
 ```
 
 ### Child host
