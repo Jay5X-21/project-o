@@ -299,7 +299,7 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
 @media (max-width: 1000px) { .notes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .note, .note:nth-child(4) { grid-column: auto; } .note:nth-child(5) { grid-column: 1 / -1; max-width: 560px; justify-self: center; } }
 @media (max-width: 640px) { .notes { grid-template-columns: minmax(0, 1fr); } .note:nth-child(5) { max-width: none; } }
 
-/* ---------- 05 · extras (#live) ---------- */
+/* ---------- 06 · team (#team) and 07 · additional materials (#materials) ---------- */
 .extras { padding: var(--sy) 0 calc(var(--sy) + 40px); background: var(--sage); }
 .extras > .edge { --edge: var(--sage); }
 .extras__head { display: grid; gap: 16px; max-width: 760px; }
@@ -346,6 +346,290 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
   .trail__drone { display: none; }
 }
+
+/* ---------- write-ups: long text in fold-outs ---------- */
+:root { interpolate-size: allow-keywords; }
+.writeup { max-width: 900px; margin: clamp(64px, 8vw, 110px) auto 0; }
+.writeup + .writeup { margin-top: clamp(48px, 6vw, 80px); }
+.impl .writeup { grid-column: 1 / -1; width: 100%; margin-top: clamp(24px, 4vw, 60px); }
+.writeup__head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px 24px; margin-bottom: 20px; }
+.writeup__head p { margin-top: 6px; color: var(--ink-soft); font-size: 17px; }
+.writeup__all { min-height: 40px; padding: 0 16px; border: 1px solid rgba(46, 42, 36, .25); border-radius: 999px; background: transparent; color: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
+.writeup__all:hover { background: rgba(46, 42, 36, .06); }
+.folds { border: 1px solid rgba(46, 42, 36, .16); border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: 0 18px 40px -28px rgba(46, 42, 36, .5); }
+.fold { scroll-margin-top: 90px; }
+.fold + .fold { border-top: 1px solid rgba(46, 42, 36, .12); }
+.fold summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; align-items: center; padding: 22px 28px; list-style: none; cursor: pointer; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary:hover .fold__q { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.fold__q { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 600; font-size: clamp(21px, 1.8vw, 25px); line-height: 1.15; }
+.fold__peek { grid-column: 1; color: var(--ink-soft); font-size: 16px; line-height: 1.4; }
+.fold__icon { position: relative; grid-column: 2; grid-row: 1 / span 2; width: 38px; height: 38px; border: 1px solid rgba(46, 42, 36, .25); border-radius: 50%; transition: transform .3s, background-color .3s, border-color .3s; }
+.fold__icon::before, .fold__icon::after { content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 2px; margin: -1px 0 0 -7px; border-radius: 2px; background: currentColor; }
+.fold__icon::after { rotate: 90deg; }
+.fold[open] .fold__icon { transform: rotate(45deg); border-color: var(--moss); background: var(--moss); color: var(--paper); }
+.fold::details-content { block-size: 0; overflow: clip; transition: block-size .35s ease, content-visibility .35s allow-discrete; }
+.fold[open]::details-content { block-size: auto; }
+.fold__body { display: grid; gap: 14px; max-width: 70ch; padding: 0 28px 30px; font-size: 18px; line-height: 1.65; }
+.fold__body strong { font-weight: 700; }
+.fold__body ul, .fold__body ol { display: grid; gap: 10px; padding-left: 1.3em; }
+.fold__body ul { list-style: disc; }
+.fold__body ol { list-style: decimal; }
+.fold__body li { padding-left: 4px; }
+.fold__body li::marker { color: var(--moss-deep); font-weight: 700; }
+.fold__body code { padding: 1px 6px; border-radius: 5px; background: rgba(46, 42, 36, .07); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .84em; }
+.fold__body sub, .fold__body sup { font-size: .72em; line-height: 0; }
+.spec { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.4; }
+.spec th, .spec td { padding: 8px 12px 8px 0; border-bottom: 1px solid rgba(46, 42, 36, .12); text-align: left; vertical-align: top; }
+.spec th[scope="row"] { width: 32%; color: var(--ink-soft); font-weight: 600; }
+.spec__group th { padding-top: 20px; font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 600; font-size: 19px; }
+.spec tr:first-child th { padding-top: 0; }
+.writeup--night .writeup__head p, .writeup--night .fold__peek { color: rgba(251, 244, 228, .74); }
+.writeup--night .writeup__all { border-color: rgba(251, 244, 228, .35); }
+.writeup--night .writeup__all:hover { background: rgba(251, 244, 228, .1); }
+.writeup--night .folds { border-color: rgba(251, 244, 228, .22); background: rgba(251, 244, 228, .06); color: var(--paper); box-shadow: none; }
+.writeup--night .fold + .fold { border-color: rgba(251, 244, 228, .16); }
+.writeup--night .fold__icon { border-color: rgba(251, 244, 228, .4); }
+.writeup--night .fold[open] .fold__icon { border-color: var(--fern); background: var(--fern); color: var(--pine); }
+.writeup--night .fold__body li::marker { color: var(--fern); }
+.writeup--night .fold__body code { background: rgba(251, 244, 228, .12); }
+.writeup--night .spec th, .writeup--night .spec td { border-color: rgba(251, 244, 228, .16); }
+.writeup--night .spec th[scope="row"] { color: rgba(251, 244, 228, .74); }
+@media (max-width: 640px) { .fold summary { padding: 18px 20px; } .fold__body { padding: 0 20px 24px; font-size: 17px; } .spec th[scope="row"] { width: 40%; } }
+
+/* ---------- results: video strip ---------- */
+.reel { margin-top: clamp(56px, 7vw, 90px); }
+.reel__head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 24px; margin-bottom: 20px; }
+.reel__head p { color: var(--ink-soft); font-size: 17px; }
+.reel__row { display: flex; gap: 16px; }
+.reel__row + .reel__row { margin-top: 16px; }
+.clip { position: relative; flex: var(--ar) 1 0; min-width: 0; aspect-ratio: var(--ar); margin: 0; overflow: hidden; border-radius: 16px; background: #1d2a1f; box-shadow: 0 18px 40px -28px rgba(46, 42, 36, .6); }
+.clip video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.clip figcaption { position: absolute; inset: auto 0 0; padding: 40px 16px 13px; background: linear-gradient(rgba(18, 22, 16, 0), rgba(18, 22, 16, .82)); color: #fffaf0; font-weight: 600; font-size: 15px; line-height: 1.35; pointer-events: none; transition: opacity .25s; }
+.clip:has(video[controls]) figcaption { position: static; padding: 10px 14px 12px; background: #1d2a1f; }
+.clip:has(video[controls]) { aspect-ratio: auto; display: flex; flex-direction: column; }
+.clip:has(video[controls]) video { height: auto; aspect-ratio: var(--ar); }
+.clip--link { display: grid; align-content: end; justify-items: start; gap: 6px; padding: 24px; isolation: isolate; background: var(--pine); color: var(--paper); text-decoration: none; }
+.clip--link strong { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 600; font-size: 26px; line-height: 1.1; }
+.clip--link > span:last-child { color: rgba(251, 244, 228, .76); font-size: 15px; }
+.clip__art { position: absolute; top: 8%; left: 50%; width: min(78%, 300px); translate: -50% 0; opacity: .9; }
+.clip__play { position: relative; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: var(--ball); transition: transform .25s; }
+.clip__play svg { width: 26px; height: 26px; margin-left: 3px; fill: #2b1505; }
+.clip--link:hover .clip__play { transform: scale(1.08); }
+.clip--link:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 760px) {
+  .reel__row { flex-direction: column; }
+  .clip { flex: none; width: 100%; }
+  .clip--tall { width: min(100%, 260px); align-self: center; }
+  figure.clip { aspect-ratio: auto; display: flex; flex-direction: column; }
+  .clip video { height: auto; aspect-ratio: var(--ar); }
+  .clip figcaption { position: static; padding: 10px 14px 12px; background: #1d2a1f; }
+  .clip--link { aspect-ratio: auto; min-height: 330px; }
+}
+
+/* option 1: same scene, sharper summary */
+.hero__by { max-width: 36em; margin-top: 30px; color: var(--moon); font-weight: 600; font-size: 15px; line-height: 1.4; }
+.hero__note { max-width: 540px; }
+.hero__note .lead { font-size: clamp(17px, 1.4vw, 19px); }
+.hero__facts { display: grid; grid-template-columns: repeat(3, auto); margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(46, 42, 36, .14); }
+.hero__facts li { display: grid; align-content: start; gap: 3px; padding-right: 14px; }
+.hero__facts li + li { padding-left: 14px; border-left: 1px solid rgba(46, 42, 36, .14); }
+.hero__facts strong { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 650; font-size: 21px; line-height: 1.1; white-space: nowrap; }
+.hero__facts span { color: var(--ink-soft); font-size: 14px; line-height: 1.3; }
+.link--gh { display: inline-flex; align-items: center; gap: 7px; }
+.gh { width: 18px; height: 18px; fill: currentColor; }
+@media (max-width: 520px) {
+  .hero__facts { grid-template-columns: 1fr; gap: 10px; }
+  .hero__facts li, .hero__facts li + li { display: flex; align-items: baseline; gap: 10px; padding: 0; border: 0; }
+  .hero__facts strong { min-width: 6.4em; }
+  .hero__by { font-size: 14px; }
+}
+
+/* hero: the real parent and child, big, beside the title and the card */
+.hero .flock, .hero__ball, .hero .cloud { display: none; }
+.hero__moon { right: 4%; top: 11%; width: clamp(44px, 3.8vw, 62px); }
+.hero__content--photo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "head photo" "card photo"; align-items: center; column-gap: clamp(64px, 9vw, 160px); width: min(1340px, 100%); max-width: none; margin-inline: auto; }
+.hero__head { grid-area: head; align-self: end; }
+.hero__content--photo .hero__note { grid-area: card; align-self: start; }
+.hero__photo { grid-area: photo; margin: 0; translate: 0 -20px; }
+.hero__photo img { width: 100%; height: auto; filter: drop-shadow(0 26px 30px rgba(5, 6, 25, .55)); }
+@media (prefers-reduced-motion: no-preference) { .hero__photo img { animation: hover-bob 4s ease-in-out infinite alternate; } }
+@keyframes hover-bob { from { translate: 0 -6px; } to { translate: 0 6px; } }
+@media (max-width: 900px) {
+  .hero__content--photo { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "photo" "card"; }
+  .hero__photo { justify-self: center; width: min(100%, 520px); margin-top: 22px; translate: none; }
+  .hero__moon { left: auto; right: 8%; top: 84px; bottom: auto; width: 40px; }
+}
+
+/* seven sections in the bar */
+.nav__links { gap: 2px; }
+.nav__links a { padding: 8px 10px; }
+@media (max-width: 1180px) { .nav__links { display: none; } .nav__toggle { display: inline-flex; } }
+
+/* implementation: the searchlight drawing. Without motion it rests on the found ball. */
+.search text { font-family: var(--body); font-weight: 700; }
+.search__box { stroke-dasharray: 6 5; }
+.search__beam { transform-box: fill-box; transform-origin: 50% 0; }
+.search__beam--parent { transform: rotate(6deg); }
+.search__beam--child { transform: rotate(12.6deg); }
+.search__bob { transform-box: fill-box; transform-origin: 50% 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .search__bob--parent { animation: search-bob 3.6s ease-in-out infinite alternate; }
+  .search__bob--child { animation: search-bob 2.8s ease-in-out -1.2s infinite alternate; }
+  .search__beam--parent { animation: sweep-parent 9s ease-in-out infinite; }
+  .search__beam--child { animation: sweep-child 7s ease-in-out infinite; }
+  .search__found { animation: found 7s ease-in-out infinite; }
+}
+@keyframes search-bob { from { transform: translateY(-5px); } to { transform: translateY(5px); } }
+@keyframes sweep-parent { 0%, 100% { transform: rotate(15deg); } 50% { transform: rotate(-13deg); } }
+@keyframes sweep-child { 0%, 100% { transform: rotate(-15deg); } 45%, 62% { transform: rotate(12.6deg); } }
+@keyframes found { 0%, 44% { opacity: 0; } 52%, 64% { opacity: 1; } 76%, 100% { opacity: 0; } }
+
+/* implementation: photos and CAD */
+.built { grid-column: 1 / -1; }
+.built__head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 6px 24px; margin-bottom: 18px; }
+.built__head p { color: rgba(251, 244, 228, .74); font-size: 17px; }
+.built__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.built__grid figure { display: grid; grid-template-rows: auto 1fr; height: 100%; margin: 0; overflow: hidden; border-radius: 16px; background: var(--card); color: var(--ink); }
+.built__img { display: block; aspect-ratio: 4 / 3; background: #fff; }
+.built__img img { width: 100%; height: 100%; object-fit: contain; padding: 14px; }
+.built__img--photo img { object-fit: cover; padding: 0; }
+.built figcaption { padding: 12px 16px 14px; font-size: 15px; line-height: 1.4; }
+@media (max-width: 900px) { .built__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .built__grid { gap: 12px; } .built__img img { padding: 8px; } .built figcaption { padding: 10px 12px 12px; font-size: 14px; } }
+
+/* video bank: shared pieces */
+.vlist { display: grid; gap: 4px; }
+.vitem { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 14px; align-items: center; padding: 8px; border-radius: 12px; color: inherit; text-decoration: none; transition: background-color .2s; }
+.vitem:hover { background: rgba(95, 127, 63, .1); }
+.vitem.is-on { background: var(--sage); }
+.vthumb { position: relative; display: block; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 8px; background: var(--pine); }
+.vthumb img { width: 100%; height: 100%; object-fit: cover; }
+.vthumb__art { position: absolute; inset: 8% 6% auto; width: 88%; }
+.vthumb__play { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: rgba(255, 250, 240, .92); box-shadow: 0 4px 12px rgba(0, 0, 0, .3); transition: transform .2s; }
+.vthumb__play svg { width: 16px; height: 16px; margin-left: 2px; fill: var(--ink); }
+.vitem:hover .vthumb__play { transform: scale(1.1); }
+.vitem.is-on .vthumb__play { background: var(--ball); }
+.vthumb__dur { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 5px; background: rgba(18, 22, 16, .78); color: #fff; font-weight: 700; font-size: 12px; line-height: 1.5; }
+.vitem__text { display: grid; gap: 2px; min-width: 0; }
+.vitem__cat { color: var(--moss-deep); font-weight: 700; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.vitem strong { font-size: 17px; line-height: 1.25; }
+.vitem__desc { display: -webkit-box; overflow: hidden; color: var(--ink-soft); font-size: 14px; line-height: 1.35; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { min-height: 34px; padding: 0 14px; border: 1px solid rgba(46, 42, 36, .22); border-radius: 999px; background: transparent; font-weight: 700; font-size: 14px; cursor: pointer; }
+.chips button:hover { border-color: var(--moss); }
+.chips button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.vlist li[hidden] { display: none; }
+.stage { position: relative; isolation: isolate; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 12px; background: #10140f; }
+.stage::before { content: ""; position: absolute; inset: -30px; z-index: -1; background: var(--poster, none) center / cover; filter: blur(22px) brightness(.5); }
+.stage video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.stage__meta { display: grid; gap: 4px; padding: 14px 2px 4px; }
+.stage__title { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 600; font-size: 24px; line-height: 1.15; }
+.stage__desc { color: var(--ink-soft); font-size: 16px; line-height: 1.5; }
+html:has(dialog[open]) { overflow: hidden; }
+
+/* C: player and playlist on the page */
+.theater { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(290px, 1fr); gap: 20px; align-items: stretch; }
+.theater__main { padding: 14px 14px 10px; border: 1px solid rgba(46, 42, 36, .14); border-radius: 18px; background: var(--card); box-shadow: 0 18px 40px -30px rgba(46, 42, 36, .5); }
+.theater__side { height: 0; min-height: 100%; overflow: auto; padding: 14px 8px; border: 1px solid rgba(46, 42, 36, .14); border-radius: 18px; background: var(--card); overscroll-behavior: contain; }
+.theater__side .chips { padding: 0 8px 10px; }
+@media (max-width: 860px) {
+  .theater { grid-template-columns: 1fr; }
+  .theater__side { height: auto; min-height: 0; padding: 14px 0 10px; }
+  .theater__side .chips { padding: 0 14px 10px; }
+  .theater .vlist { display: flex; gap: 10px; overflow-x: auto; padding: 0 14px 6px; scroll-snap-type: x mandatory; }
+  .theater .vlist li { flex: 0 0 200px; scroll-snap-align: start; }
+  .theater .vitem { grid-template-columns: 1fr; align-content: start; gap: 8px; padding: 6px; }
+  .theater .vitem__desc { display: none; }
+}
+
+/* longer results: shared pieces */
+.status--ok { --dot: var(--moss); }
+.status--part { --dot: #e39b2d; }
+.status--tested { --dot: #9b8bd0; }
+.rtext { display: grid; gap: 14px; align-content: start; max-width: 68ch; font-size: 18px; line-height: 1.65; }
+.rtext strong { font-weight: 700; }
+.todo { padding: 12px 16px; border: 1.5px dashed rgba(95, 127, 63, .55); border-radius: 12px; background: rgba(227, 233, 204, .45); color: var(--ink-soft); font-size: 16px; line-height: 1.5; }
+.todo span { display: block; margin-bottom: 2px; color: var(--moss-deep); font-weight: 700; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+.rtable { width: 100%; max-width: 460px; border-collapse: collapse; font-size: 16px; }
+.rtable th, .rtable td { padding: 8px 12px 8px 0; border-bottom: 1px solid rgba(46, 42, 36, .14); text-align: left; }
+.rtable thead th { color: var(--ink-soft); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; }
+.rtable .tbd { color: #a39a8a; font-style: italic; }
+.rmetrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.rmetrics li { display: grid; gap: 4px; padding: 14px 16px; border-radius: 12px; background: var(--sage); }
+.rmetrics strong { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 650; font-size: 28px; line-height: 1.05; }
+.rmetrics span { color: var(--ink-soft); font-size: 14px; line-height: 1.35; }
+.rfig { margin: 0; }
+.rfig__media { display: grid; gap: 10px; overflow: hidden; border-radius: 14px; }
+.rfig--2 .rfig__media { grid-template-columns: 1fr 1fr; }
+.rfig img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+.rfig--1 img { height: auto; }
+.rfig--v .rfig__media { place-items: center; background: #1d2a1f; }
+.rfig video { display: block; max-width: 100%; max-height: 440px; }
+.rfig figcaption { margin-top: 10px; color: var(--ink-soft); font-size: 15px; line-height: 1.45; }
+
+/* results A: fold-out rows */
+.rrows-wrap { margin-top: clamp(44px, 6vw, 72px); }
+.rrows { overflow: hidden; border: 1px solid rgba(46, 42, 36, .16); border-radius: 18px; background: var(--card); box-shadow: 0 18px 40px -30px rgba(46, 42, 36, .5); }
+.rrow + .rrow { border-top: 1px solid rgba(46, 42, 36, .12); }
+.rrow { scroll-margin-top: 90px; }
+.rrow summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 24px; align-items: center; padding: 22px 28px; list-style: none; cursor: pointer; }
+.rrow summary::-webkit-details-marker { display: none; }
+.rrow__num { min-width: 1.5em; color: var(--moss-deep); font-family: var(--display); font-weight: 600; font-size: 17px; }
+.rrow__main { display: grid; gap: 4px; }
+.rrow__title { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 600; font-size: clamp(22px, 2vw, 27px); line-height: 1.1; }
+.rrow summary:hover .rrow__title { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.rrow__sum { color: var(--ink-soft); font-size: 16px; line-height: 1.4; }
+.rrow__side { display: grid; justify-items: end; gap: 4px; text-align: right; }
+.rrow__side .status { margin: 0; }
+.rrow__key { color: var(--ink-soft); font-size: 13px; }
+.rrow__key strong { display: block; color: var(--ink); font-family: var(--display); font-weight: 650; font-size: 22px; line-height: 1.1; }
+.rrow .fold__icon { grid-column: auto; grid-row: auto; }
+.rrow[open] .fold__icon { transform: rotate(45deg); border-color: var(--moss); background: var(--moss); color: var(--paper); }
+.rrow::details-content { block-size: 0; overflow: clip; transition: block-size .35s ease, content-visibility .35s allow-discrete; }
+.rrow[open]::details-content { block-size: auto; }
+.rrow__body { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; padding: 4px 28px 32px 78px; }
+.rrow__aside { display: grid; gap: 16px; align-content: start; }
+@media (max-width: 860px) {
+  .rrow summary { grid-template-columns: minmax(0, 1fr) auto; padding: 20px; }
+  .rrow__num { display: none; }
+  .rrow__side { grid-column: 1; grid-row: 2; justify-items: start; text-align: left; grid-auto-flow: column; align-items: center; gap: 14px; }
+  .rrow__key strong { display: inline; margin-right: 6px; font-size: 18px; }
+  .rrow .fold__icon { grid-column: 2; grid-row: 1 / span 2; }
+  .rrow__body { grid-template-columns: 1fr; padding: 0 20px 26px; }
+}
+
+/* conclusion: a section of its own */
+.concl { padding: var(--sy) 0; background: var(--paper); }
+.concl .writeup { margin-top: clamp(40px, 5vw, 64px); }
+
+/* team: bio and contributions */
+#team { padding-bottom: clamp(64px, 8vw, 100px); }
+.mate__did { display: grid; gap: 4px; width: 100%; margin-top: 8px; padding-top: 12px; border-top: 1px solid rgba(46, 42, 36, .12); color: var(--ink-soft); font-size: 15px; line-height: 1.35; }
+.mate__did b { color: var(--moss-deep); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+
+/* additional materials: three squares */
+.extras--mats { padding-top: 0; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2vw, 26px); margin-top: clamp(32px, 4vw, 48px); }
+.tiles > li { display: grid; }
+.tile { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; aspect-ratio: 1; padding: clamp(22px, 2.6vw, 34px); border-radius: 24px; background: var(--tile); color: var(--paper); text-decoration: none; box-shadow: 0 26px 50px -34px rgba(46, 42, 36, .85); transition: transform .25s ease; }
+.tile--gh { --tile: var(--ink); }
+.tile--cad { --tile: var(--night); }
+.tile--bom { --tile: var(--moss-deep); }
+.tile:hover { transform: translateY(-4px); }
+.tile:focus-visible { outline: 3px solid var(--ball); outline-offset: 4px; }
+.tile__icon { display: grid; place-items: center; width: clamp(62px, 5.6vw, 84px); aspect-ratio: 1; border-radius: 20px; background: rgba(251, 244, 228, .12); }
+.tile__icon svg { width: 50%; height: auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tile__icon svg.gh { fill: currentColor; stroke: none; }
+.tile__go { position: absolute; top: clamp(22px, 2.6vw, 34px); right: clamp(22px, 2.6vw, 34px); display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--paper); color: var(--ink); transition: transform .25s ease; }
+.tile__go svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.tile:hover .tile__go { transform: translate(3px, -3px); }
+.tile__text { display: grid; gap: 6px; }
+.tile__where { color: rgba(251, 244, 228, .72); font-weight: 700; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; }
+.tile__title { font-family: var(--display); font-variation-settings: "SOFT" 50, "WONK" 0; font-weight: 650; font-size: clamp(28px, 2.9vw, 42px); line-height: 1.04; letter-spacing: -.01em; }
+.tile__what { color: rgba(251, 244, 228, .82); font-size: 16px; line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { .tile, .tile__go { transition: none; } .tile:hover, .tile:hover .tile__go { transform: none; } }
+@media (max-width: 760px) { .tiles { grid-template-columns: 1fr; } .tile { aspect-ratio: auto; min-height: 230px; } }
 </style>
 </head>
 <body>
@@ -394,11 +678,13 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   </a>
   <nav aria-label="Main">
     <ul class="nav__links">
-      <li><a href="#opening">Introduction</a></li>
+      <li><a href="#intro">Introduction</a></li>
       <li><a href="#journey">Design</a></li>
       <li><a href="#dome">Implementation</a></li>
       <li><a href="#shows">Results</a></li>
-      <li><a href="#live">Extra (Resources)</a></li>
+      <li><a href="#conclusion">Conclusion</a></li>
+      <li><a href="#team">Team</a></li>
+      <li><a href="#materials">Materials</a></li>
     </ul>
   </nav>
   <div class="nav__end">
@@ -410,11 +696,13 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
       <button class="menu__close" type="button" popovertarget="site-menu" popovertargetaction="hide" aria-label="Close the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
     </div>
     <ul class="menu__list">
-      <li><a href="#opening">Introduction</a></li>
+      <li><a href="#intro">Introduction</a></li>
       <li><a href="#journey">Design</a></li>
       <li><a href="#dome">Implementation</a></li>
       <li><a href="#shows">Results</a></li>
-      <li><a href="#live">Extra (Resources)</a></li>
+      <li><a href="#conclusion">Conclusion</a></li>
+      <li><a href="#team">Team</a></li>
+      <li><a href="#materials">Materials</a></li>
     </ul>
     <p class="kicker">UC Berkeley · EECS 106A · Fall 2026</p>
   </div>
@@ -487,26 +775,39 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
     </span>
   </button>
 
-  <div class="hero__content">
-    <p class="kicker hero__kicker">UC Berkeley · EECS 106A · Fall 2026</p>
+  <div class="hero__content hero__content--photo">
+    <div class="hero__head">
+    <p class="kicker hero__kicker">UC Berkeley · EECS 106A · Fall 2026 · Team 26</p>
     <h1 class="hero__title" id="opening-title" aria-label="Project Opossum">
       <span class="hero__project" aria-hidden="true">Project</span>
       <span class="hero__name" aria-hidden="true">Opossum</span>
     </h1>
+    <p class="hero__by">Michael&nbsp;Alfaro&nbsp;· Jaehyun&nbsp;(Jay)&nbsp;Lim&nbsp;· Eric&nbsp;Lind&nbsp;· Guari&nbsp;Mutha&nbsp;· Diego&nbsp;Padilla</p>
+    </div>
     <div class="hero__note">
-      <p class="lead">An end-to-end autonomous aerial deployment and cooperative search system. A parent UAV and a lightweight child UAV designed to work together.</p>
+      <p class="lead">Two drones built to work as a team. A parent drone carries a 92&nbsp;g child drone out to a search area, and the child searches for the target and docks back on the parent. We built both drones and the ROS&nbsp;2 software that flies them without GPS.</p>
+      <ul class="hero__facts">
+        <li><strong>1.7&nbsp;kg</strong><span>of custom-designed drones</span></li>
+        <li><strong>No GPS</strong><span>cameras, optical flow, tags and SLAM</span></li>
+        <li><strong>ROS&nbsp;2 + PX4</strong><span>flying both drones</span></li>
+      </ul>
       <div class="hero__actions">
-        <a class="btn" href="#shows">View results</a>
-        <a class="link" href="#journey">Explore the design</a>
+        <a class="btn" href="#media">Watch it fly</a>
+        <a class="link" href="#journey">Read the design</a>
+        <a class="link link--gh" href="https://github.com/Jay5X-21/project-o"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Code</a>
       </div>
     </div>
+    <figure class="hero__photo">
+      <img src="img/parent-photo.webp" width="1400" height="1045" alt="The real parent drone, with the child drone docked on the platform on its back" fetchpriority="high">
+    </figure>
   </div>
 </section>
 
 <!-- 01 · the idea -->
-<section class="idea" aria-labelledby="idea-title">
+<section id="intro" class="idea" aria-labelledby="idea-title">
   <div class="fireflies" data-count="6" aria-hidden="true"></div>
   <div class="wrap">
+    <p class="kicker" data-reveal>Introduction</p>
     <h2 class="idea__title" id="idea-title" data-reveal>Opossums carry their young on their backs. <em>Our parent drone does the same.</em></h2>
     <ol class="steps">
       <li class="step" data-reveal style="--i:0">
@@ -550,6 +851,30 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
         <p>The pair search cooperatively for the target: a bright orange ball in the grass.</p>
       </li>
     </ol>
+
+    <div class="writeup writeup--night" id="intro-more">
+      <div class="writeup__head">
+        <div>
+          <h3 class="h3">About the project</h3>
+          <p>What we set out to do, why it is hard, and where it could be used.</p>
+        </div>
+        <button class="writeup__all" type="button" aria-expanded="false">Open all</button>
+      </div>
+      <div class="folds">
+        <details class="fold" id="intro-goal">
+          <summary><span class="fold__q">What we set out to build</span><span class="fold__peek">An autonomous pair of drones that deploys, searches and comes home.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p>Our goal was an end-to-end, autonomous system for aerial deployment and search. A parent drone carries a smaller child drone on a platform on its back. It flies the child out to the field and releases it. The child searches the area for a target, a bright orange ball in the grass, then flies back and lands on the parent so the two can return home together.</p><p>We split that into three goals. First, build stable, reliable drones that can be flown from ROS. Second, give both drones vision, so they can work out where they are and where the target is without GPS. Third, write a mission planner on a ground station that coordinates the two.</p></div>
+        </details>
+        <details class="fold" id="intro-why">
+          <summary><span class="fold__q">Why it is interesting, and what makes it hard</span><span class="fold__peek">Small drones are nimble but short-lived. Large ones carry more. We wanted both.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p>A small drone is cheap and can fly low and close to the ground, but it has a short battery life and almost no room for sensors or computing. A larger drone can carry a stereo camera and an onboard computer and stay up longer, but it is heavier, more expensive and harder to fly near the ground. Carrying the small drone on the large one gets the best of both: the parent covers the distance, and the child does the close-up search.</p><p>Making that work means solving several hard problems at once. Neither drone has GPS, so each has to estimate its own position from cameras and other sensors. The child has to know where it is relative to the parent, both to search and to land back on it, and the whole aircraft has to weigh under 100&nbsp;grams. Two flight controllers, a Jetson, two ESP32 boards and a laptop all have to talk to each other over Wi-Fi. And when something goes wrong in the air, the drone usually crashes, and a crash means rebuilding.</p></div>
+        </details>
+        <details class="fold" id="intro-uses">
+          <summary><span class="fold__q">Where this could be useful</span><span class="fold__peek">Anywhere a large area has to be reached quickly but searched up close.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p>The same idea, a large carrier drone with a small scout, fits any job where an area has to be reached quickly but searched up close. In search and rescue, a carrier could bring a small drone to the edge of a forest or a collapsed building, where the small drone can fly low, under trees or through gaps that the carrier cannot.</p><p>Other examples are checking crops plant by plant, inspecting bridges and power lines, and surveying wildlife or damage after a flood or a fire. In each case the parent extends the child's range, and docking means the child is carried home at the end instead of being lost when its battery runs out.</p></div>
+        </details>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -559,7 +884,7 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   <div class="topo" aria-hidden="true"></div>
   <div class="wrap">
     <header class="sec-head">
-      <h2 class="h2" id="journey-title" data-reveal>System Design</h2>
+      <h2 class="h2" id="journey-title" data-reveal>Design</h2>
       <p class="lead" data-reveal>Two aerial platforms, designed around different payload, power and computing requirements.</p>
     </header>
 
@@ -684,6 +1009,34 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
         </li>
       </ol>
     </div>
+
+    <div class="writeup" id="design-more">
+      <div class="writeup__head">
+        <div>
+          <h3 class="h3">Design in detail</h3>
+          <p>The criteria, the design we chose, the trade-offs, and how it holds up.</p>
+        </div>
+        <button class="writeup__all" type="button" aria-expanded="false">Open all</button>
+      </div>
+      <div class="folds">
+        <details class="fold" id="design-criteria">
+          <summary><span class="fold__q">Design criteria</span><span class="fold__peek">Lift the child, release it, search without GPS, and land it again.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p>The task sets the criteria. The parent has to take off with the child on board, carry it out and release it. The child has to search on its own, find the ball and come back to land on the parent. Both drones fly autonomously under ROS control, with no GPS and no markers on the field.</p><p>Each part of the system has its own requirements. The parent needs enough thrust to lift its frame, battery, camera, computer, platform and the child, and still respond quickly, so we aimed for a thrust-to-weight ratio of about 5:1. The child needs to be as light as possible, since every gram shortens its flight and adds to the parent's load, but it still has to carry a flight controller, a camera and sensors to hold its position. The platform has to catch a landing that is a little off, hold the child securely in flight, and give the child something to localize against.</p><p>Finally, a ground station has to know where both drones are and send each of them commands over a wireless link, and an operator has to be able to stop everything at any moment.</p></div>
+        </details>
+        <details class="fold" id="design-chosen">
+          <summary><span class="fold__q">The design we chose</span><span class="fold__peek">A seven-inch parent, a 92&nbsp;g child, and a platform with tags and a latch.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p><strong>Parent.</strong> A Dash RC seven-inch frame with four BSC 2807 brushless motors and seven-inch two-blade propellers, driven by a CORVON flight stack (a PX4 flight controller and a 4&#8209;in&#8209;1 ESC) on a 6S 1800&nbsp;mAh battery. The parent weighs about 1.9&nbsp;kg. Each motor gives about 2.39&nbsp;kg of thrust, about 9.5&nbsp;kgf in total, for a thrust-to-weight ratio of about 5:1. It carries a Jetson Orin Nano and an Intel RealSense D435i stereo camera, each in a case we designed in CAD, and stands on legs we designed.</p><p><strong>Child.</strong> A 92&nbsp;g quadrotor on a MicoAir NxtPX4 flight controller running PX4, with four BetaFPV 1103 motors (about 40&nbsp;g of thrust each) and a frame printed in engineering resin on an SLA printer. Two ESP32 boards share the work: an ESP32&#8209;S3 runs the camera and streams images, and an ESP32&#8209;C6 handles telemetry and micro-ROS. An MTF&#8209;02P optical flow and time-of-flight sensor lets it hold position over the ground. A 450&nbsp;mAh battery gives about 3&nbsp;minutes 50&nbsp;seconds of flight.</p><p><strong>Platform and ground station.</strong> The platform on the parent has a custom slot-and-key shape with funnels that guide the child's legs into place, a servo latch that a ROS node on the Jetson drives with PWM, and ArUco tags that the child can see from above. A laptop is the ground station. It runs ROS&nbsp;2, the micro-ROS agent and our mission logic.</p></div>
+        </details>
+        <details class="fold" id="design-tradeoffs">
+          <summary><span class="fold__q">Choices and trade-offs</span><span class="fold__peek">Weight against flight time, and where the computing happens.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p><strong>Weight against flight time.</strong> Our first child (V1) weighed 130&nbsp;g and flew for about 1&nbsp;minute 20&nbsp;seconds on a 300&nbsp;mAh battery. By the third version we had cut about 30% of the weight, mostly by moving to an SLA resin frame, which let us fit a 450&nbsp;mAh battery and still come in at 92&nbsp;g. Flight time went up to about 3&nbsp;minutes 50&nbsp;seconds. The price is that every extra part on the child, including onboard computing, has to earn its weight.</p><p><strong>Where the computing runs.</strong> The child's ESP32 boards cannot run a neural network, so the child streams its camera frames to the ground station, and YOLO and SLAM run on the laptop. The parent runs YOLO onboard on the Jetson with the RealSense feed, so its detection does not depend on the radio link. We trained YOLO on grayscale images because the child's camera streams in grayscale. Offloading keeps the child light, but it ties the child's perception to the Wi-Fi link, and most of our traffic is best-effort UDP, which is fast but does not resend lost messages.</p><p><strong>Localization without GPS.</strong> The parent estimates its own motion with OpenVINS, a visual-inertial filter that uses the RealSense camera and IMU and feeds PX4's EKF2. The child holds position with optical flow and its rangefinder, and keeps track of where it is with ORB-SLAM on its camera images, anchored to the tags on the platform. We chose ORB features over SIFT because they are about two orders of magnitude faster to compute, which matters when every frame has to be processed live.</p><p><strong>Landing the parent to release and recover.</strong> For now the parent lands before it releases the child and before the child docks, so the child never takes off from or lands on a moving platform. This is simpler and safer, but slower. Moves are also Manhattan: one axis at a time, climbing before horizontal moves and descending after them. Paths are longer, but each step is easy to check and to stop.</p></div>
+        </details>
+        <details class="fold" id="design-robust">
+          <summary><span class="fold__q">Robustness, durability and efficiency</span><span class="fold__peek">Funnels, timeouts and an e-stop, because things go wrong in the air.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p><strong>Landing.</strong> Landing a 92&nbsp;g drone precisely is hard, so the platform does part of the work: the funnels turn a near miss into a centred landing, and the slot-and-key shape lines the child up. The child only descends while it has fresh tag fixes, and if it never sees the tags it aborts instead of landing blind. Once it is resting on the platform it disarms and the latch locks.</p><p><strong>Failures.</strong> Every mission step has a timeout. Losing telemetry, or a drone dropping out of flight, aborts the mission, and an abort lands every flying drone where it is. The operator can stop everything from RViz at any time. The latch command is republished ten times a second, so one lost message cannot leave the latch in the wrong state.</p><p><strong>Durability.</strong> The Jetson and the RealSense, the most expensive parts, sit in cases we designed for them. Even so, crashes were part of testing, and each one meant rebuilding and sometimes replacing hardware.</p><p><strong>Efficiency.</strong> Flight time is the main limit. The child flies for under four minutes, so carrying it to the search area means its battery is spent searching rather than travelling. Battery endurance was still one of our biggest challenges on both drones.</p></div>
+        </details>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -698,48 +1051,41 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
     </header>
 
     <figure class="impl__lens" data-reveal>
-      <svg class="lens" viewBox="0 0 400 400" role="img" aria-label="Illustration of a drone's-eye view: grass with an orange ball and an ArUco marker, each outlined by a detection box">
+      <svg class="lens search" viewBox="0 0 400 400" role="img" aria-label="Illustration: the parent and child drones floating over the grass at night, shining searchlights down to look for an orange ball">
         <defs>
-          <clipPath id="lens-clip"><circle cx="200" cy="200" r="176"/></clipPath>
-          <pattern id="lens-grass" width="44" height="44" patternUnits="userSpaceOnUse">
-            <rect width="44" height="44" fill="#5d8d3d"/>
-            <path d="M5 11l3-7M13 33l-2-7M24 17l4-7M33 40l2-7M38 8l-3-6M18 5l1-4" stroke="#83b553" stroke-width="2.3" stroke-linecap="round"/>
-            <path d="M9 26l-3-6M29 28l3-6M42 22l-2-6M3 40l2-6" stroke="#47752d" stroke-width="2.3" stroke-linecap="round"/>
-          </pattern>
-          <radialGradient id="lens-vignette"><stop offset="62%" stop-color="#0b1022" stop-opacity="0"/><stop offset="100%" stop-color="#0b1022" stop-opacity=".7"/></radialGradient>
-          <linearGradient id="lens-scan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8f193" stop-opacity="0"/><stop offset=".8" stop-color="#f8f193" stop-opacity=".28"/><stop offset="1" stop-color="#f8f193" stop-opacity=".7"/></linearGradient>
+          <clipPath id="search-clip"><circle cx="200" cy="200" r="176"/></clipPath>
+          <linearGradient id="search-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2350"/><stop offset=".55" stop-color="#2f3569"/><stop offset=".8" stop-color="#5a4f86"/></linearGradient>
+          <linearGradient id="search-beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff4b0" stop-opacity=".75"/><stop offset=".75" stop-color="#fff4b0" stop-opacity=".22"/><stop offset="1" stop-color="#fff4b0" stop-opacity=".1"/></linearGradient>
+          <radialGradient id="search-glow"><stop offset="0" stop-color="#fff4b0" stop-opacity=".85"/><stop offset="1" stop-color="#fff4b0" stop-opacity="0"/></radialGradient>
         </defs>
         <circle cx="200" cy="200" r="198" fill="#2e2a24"/>
         <circle cx="200" cy="200" r="190" fill="none" stroke="#fbf4e4" stroke-width="6" stroke-dasharray="2 17" opacity=".5"/>
-        <g clip-path="url(#lens-clip)">
-          <rect width="400" height="400" fill="url(#lens-grass)"/>
-          <ellipse cx="96" cy="104" rx="80" ry="44" fill="#6e9f48" opacity=".6"/>
-          <ellipse cx="300" cy="300" rx="90" ry="50" fill="#4f7f33" opacity=".5"/>
-          <g fill="#fffaf0"><circle cx="300" cy="66" r="4"/><circle cx="310" cy="70" r="4"/><circle cx="304" cy="76" r="4"/><circle cx="66" cy="300" r="4"/><circle cx="74" cy="306" r="4"/><circle cx="64" cy="310" r="4"/><circle cx="196" cy="330" r="3.5"/><circle cx="204" cy="334" r="3.5"/></g>
-          <g fill="#f8d24a"><circle cx="305" cy="71" r="2.5"/><circle cx="68" cy="305" r="2.5"/><circle cx="200" cy="332" r="2"/></g>
-          <g transform="translate(92 206) rotate(-12)">
-            <rect width="84" height="84" fill="#fff"/>
-            <rect x="7" y="7" width="70" height="70" fill="#151515"/>
-            <g fill="#fff"><rect x="18.7" y="18.7" width="11.7" height="11.7"/><rect x="42" y="18.7" width="23.3" height="11.7"/><rect x="30.4" y="30.4" width="11.7" height="11.7"/><rect x="53.7" y="42" width="11.7" height="11.7"/><rect x="18.7" y="53.7" width="23.3" height="11.7"/><rect x="18.7" y="42" width="11.7" height="11.7"/></g>
-            <path d="M42 42H92" stroke="#ff5a5a" stroke-width="4" stroke-linecap="round"/>
-            <path d="M42 42V-8" stroke="#7dfa8c" stroke-width="4" stroke-linecap="round"/>
-            <path d="M42 42L20 22" stroke="#6aa8ff" stroke-width="4" stroke-linecap="round"/>
+        <g clip-path="url(#search-clip)">
+          <rect width="400" height="400" fill="url(#search-sky)"/>
+          <g fill="#fff"><circle cx="96" cy="88" r="1.6"/><circle cx="150" cy="44" r="1.3"/><circle cx="232" cy="40" r="1.8"/><circle cx="318" cy="62" r="1.3"/><circle cx="352" cy="150" r="1.5"/><circle cx="62" cy="150" r="1.2"/><circle cx="214" cy="112" r="1.2"/></g>
+          <circle cx="176" cy="74" r="13" fill="#fff1c7"/><circle cx="171" cy="70" r="3" fill="#e9d9a8"/><circle cx="181" cy="79" r="2.2" fill="#e9d9a8"/>
+          <path d="M0 292C80 276 160 298 240 286C310 276 360 290 400 284V400H0Z" fill="#2f5232"/>
+          <path d="M0 322C100 310 200 330 300 318C350 312 380 318 400 316V400H0Z" fill="#47783a"/>
+          <g stroke="#79ab4f" stroke-width="2.4" stroke-linecap="round"><path d="M44 342l3-8M70 362l-2-7M110 338l3-8M150 370l-3-7M182 346l2-7M268 366l3-8M306 342l-2-7M332 368l3-7M120 384l2-7M214 380l-3-7"/></g>
+          <g class="search__found">
+            <circle cx="236" cy="344" r="30" fill="url(#search-glow)"/>
+            <rect class="search__box" x="219" y="327" width="34" height="34" rx="3" fill="none" stroke="#f8f193" stroke-width="2.5"/>
+            <rect x="219" y="311" width="36" height="16" rx="3" fill="#f8f193"/>
+            <text x="225" y="323" font-size="11.5" fill="#2e2a24">ball</text>
           </g>
-          <path class="lens__box" d="M82 186H196V304H82Z" fill="none" stroke="#f8f193" stroke-width="3"/>
-          <rect x="82" y="166" width="70" height="20" rx="3" fill="#f8f193"/>
-          <text x="90" y="181" font-size="13" fill="#2e2a24">ArUco</text>
-          <ellipse cx="274" cy="166" rx="24" ry="9" fill="rgba(0,0,0,.25)"/>
-          <circle cx="268" cy="148" r="25" fill="#ff7a1c" stroke="#2e2a24" stroke-width="3"/>
-          <circle cx="260" cy="139" r="7" fill="#ffd5ad"/>
-          <path d="M246 156C258 162 282 160 290 146" fill="none" stroke="#c85305" stroke-width="2.5" stroke-linecap="round"/>
-          <path class="lens__box" d="M232 112H304V184H232Z" fill="none" stroke="#f8f193" stroke-width="3"/>
-          <rect x="232" y="92" width="46" height="20" rx="3" fill="#f8f193"/>
-          <text x="240" y="107" font-size="13" fill="#2e2a24">ball</text>
-          <g stroke="#fff" stroke-width="2" opacity=".8" fill="none"><circle cx="200" cy="200" r="14"/><path d="M200 168v18M200 214v18M168 200h18M214 200h18"/></g>
-          <rect width="400" height="400" fill="url(#lens-vignette)"/>
+          <ellipse cx="236" cy="355" rx="12" ry="3.5" fill="rgba(0,0,0,.25)"/>
+          <circle cx="236" cy="344" r="11" fill="#ff7a1c" stroke="#2e2a24" stroke-width="2.5"/><circle cx="232" cy="340" r="3.2" fill="#ffd5ad"/>
+          <g class="search__bob search__bob--parent">
+            <g class="search__beam search__beam--parent"><path d="M128 169H142L196 344H74Z" fill="url(#search-beam)"/><ellipse cx="135" cy="344" rx="61" ry="10" fill="#fff4b0" fill-opacity=".22"/></g>
+            <svg x="44" y="96" width="176" height="101.5" viewBox="0 0 260 150"><use href="#drone-parent"/></svg>
+          </g>
+          <g class="search__bob search__bob--child">
+            <g class="search__beam search__beam--child"><path d="M278 121H290L336 346H232Z" fill="url(#search-beam)"/><ellipse cx="284" cy="346" rx="52" ry="9" fill="#fff4b0" fill-opacity=".22"/></g>
+            <svg x="236" y="74" width="96" height="59" viewBox="0 0 130 80"><use href="#drone-child"/></svg>
+          </g>
         </g>
       </svg>
-      <figcaption>Illustration: the ArUco marker and the ball, as the camera should detect them.</figcaption>
+      <figcaption>Illustration: the parent and the child searching the grass for the ball.</figcaption>
     </figure>
 
     <div class="impl__cards">
@@ -754,8 +1100,61 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
         <ul class="chips">
           <li>Camera calibration</li><li>ArUco pose estimation</li><li>Coordinate transformations</li><li>Ball detection</li><li>Cooperative mission orchestration</li>
         </ul>
-        <p class="impl-card__note">Detailed implementation to be added.</p>
       </article>
+    </div>
+
+    <div class="built">
+      <div class="built__head"><h3 class="h3">Photos and CAD</h3><p>Parts we designed and built for both drones.</p></div>
+      <ul class="built__grid"><li><figure><span class="built__img built__img--photo"><img src="img/platform-photo.webp" width="700" height="933" alt="Photo of the landing platform with ArUco tags and docking funnels" loading="lazy"></span><figcaption>The landing platform on the parent, with its ArUco tags and docking funnels.</figcaption></figure></li><li><figure><span class="built__img"><img src="img/parent-cad.webp" width="1200" height="908" alt="CAD model of the parent drone with the landing platform, and the child drone above it" loading="lazy"></span><figcaption>CAD model of the parent and its landing platform, with the child.</figcaption></figure></li><li><figure><span class="built__img"><img src="img/child-cad.webp" width="791" height="515" alt="CAD model of the child drone with its prop guards" loading="lazy"></span><figcaption>CAD model of the child (V3): a resin frame with prop guards.</figcaption></figure></li><li><figure><span class="built__img"><img src="img/funnel-drawing.webp" width="800" height="576" alt="Section drawing of a docking funnel and key" loading="lazy"></span><figcaption>Section drawing of a docking funnel and the key it catches.</figcaption></figure></li><li><figure><span class="built__img"><img src="img/jetson-case.webp" width="800" height="313" alt="CAD model of the Jetson case" loading="lazy"></span><figcaption>The case we designed for the Jetson Orin Nano.</figcaption></figure></li><li><figure><span class="built__img"><img src="img/realsense-case.webp" width="800" height="340" alt="CAD model of the RealSense camera case" loading="lazy"></span><figcaption>The case we designed for the RealSense camera.</figcaption></figure></li></ul>
+    </div>
+
+    <div class="writeup writeup--night" id="impl-more">
+      <div class="writeup__head">
+        <div>
+          <h3 class="h3">Implementation in detail</h3>
+          <p>The hardware, the parts, the software, and how it all runs together.</p>
+        </div>
+        <button class="writeup__all" type="button" aria-expanded="false">Open all</button>
+      </div>
+      <div class="folds">
+        <details class="fold" id="impl-hardware">
+          <summary><span class="fold__q">Hardware we built</span><span class="fold__peek">Two drones, a docking platform, and the cases and legs that hold them together.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p>We built both drones ourselves. The parent started from a Dash RC seven-inch FPV frame. We added the CORVON flight stack and motors, standoffs to raise the deck, legs we designed in CAD, and cases for the Jetson Orin Nano and the RealSense camera.</p><p>The landing platform sits on top of the parent. It carries the slot-and-key funnels that guide the child in, the ArUco tags the child lands by, and a servo latch that holds the child in flight. A ROS node on the Jetson drives the servo.</p><p>The child went through three versions. V1 weighed 130&nbsp;g. For V3 we designed a new frame and printed it in engineering resin on an SLA printer, which brought the weight down to 92&nbsp;g while making room for a larger battery.</p></div>
+        </details>
+        <details class="fold" id="impl-parts">
+          <summary><span class="fold__q">Parts list</span><span class="fold__peek">Every major component on each drone and on the ground station.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><table class="spec">
+  <tbody>
+    <tr class="spec__group"><th colspan="2" scope="colgroup">Parent</th></tr>
+    <tr><th scope="row">Frame</th><td>Dash RC 7&#8209;inch FPV frame, with standoffs and legs we designed</td></tr>
+    <tr><th scope="row">Motors and props</th><td>4 × BSC 2807 brushless, 7&#8209;inch two-blade propellers</td></tr>
+    <tr><th scope="row">Flight stack</th><td>CORVON: PX4 flight controller and 4&#8209;in&#8209;1 ESC</td></tr>
+    <tr><th scope="row">Battery</th><td>6S 1800&nbsp;mAh</td></tr>
+    <tr><th scope="row">Computer</th><td>NVIDIA Jetson Orin Nano, in our own case</td></tr>
+    <tr><th scope="row">Camera</th><td>Intel RealSense D435i (stereo, depth and IMU), in our own case</td></tr>
+    <tr><th scope="row">Platform</th><td>Slot-and-key funnels, ArUco tags, servo latch (PWM from the Jetson)</td></tr>
+    <tr class="spec__group"><th colspan="2" scope="colgroup">Child (V3)</th></tr>
+    <tr><th scope="row">Flight controller</th><td>MicoAir NxtPX4, running PX4</td></tr>
+    <tr><th scope="row">Motors</th><td>4 × BetaFPV 1103 11000KV, about 40&nbsp;g of thrust each</td></tr>
+    <tr><th scope="row">Frame</th><td>Our design, printed in engineering resin on an SLA printer</td></tr>
+    <tr><th scope="row">Camera board</th><td>ESP32&#8209;S3, streams grayscale JPEG frames</td></tr>
+    <tr><th scope="row">Telemetry board</th><td>ESP32&#8209;C6, micro-ROS and MAVLink</td></tr>
+    <tr><th scope="row">Position sensor</th><td>MTF&#8209;02P optical flow and time-of-flight rangefinder</td></tr>
+    <tr><th scope="row">Battery</th><td>450&nbsp;mAh</td></tr>
+    <tr class="spec__group"><th colspan="2" scope="colgroup">Ground station</th></tr>
+    <tr><th scope="row">Laptop</th><td>ROS&nbsp;2, micro-ROS agent, RViz</td></tr>
+  </tbody>
+</table></div>
+        </details>
+        <details class="fold" id="impl-software">
+          <summary><span class="fold__q">Software we wrote</span><span class="fold__peek">ROS&nbsp;2 nodes on the ground station, firmware on the child, and the parent's onboard stack.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p><strong>Ground station.</strong> Everything that makes decisions runs as ROS&nbsp;2 nodes on the laptop. One launch file starts them, and one YAML file holds every tunable parameter.</p><ul><li><code>coordinator.py</code> is the mission planner. It runs the mission as a sequence of phases, decides what each drone does next, and sends commands to the parent through MAVROS over UDP and to the child through micro-ROS.</li><li><code>vision_node.py</code> runs YOLO on the child's frames to find the ball, and detects the ArUco tags to estimate where the platform is.</li><li><code>slam_node.py</code> runs ORB-SLAM for the child (below).</li><li><code>camera_b.py</code> receives the child's JPEG frames over UDP and republishes them as ROS images.</li><li><code>rviz_node.py</code> draws the operator view in RViz and provides the emergency stop.</li></ul><p><strong>Tag pose.</strong> <code>vision_node.py</code> finds the corners of each tag and solves for the camera's pose relative to the platform. Chaining that with where the camera is mounted gives the platform in the drone's own frame. If R<sub>BC</sub> and p<sub>BC</sub> are the camera's rotation and position on the drone body, a point q<sub>B</sub> in the body frame is q<sub>C</sub> = R<sub>BC</sub><sup>T</sup>(q<sub>B</sub> − p<sub>BC</sub>) in the camera frame.</p><p><strong>ORB-SLAM.</strong> <code>slam_node.py</code> tracks the child from its downward camera. It assumes the ground is flat, so a feature's position is where its viewing ray meets the ground, and one camera is enough. In each frame it finds about 1000 ORB features, matches them to the map, and solves for the camera pose with PnP and RANSAC. It adds a keyframe when fewer than 150 matches survive, when the drone has moved more than 0.2 times its height, or when it has turned more than 15°. The rangefinder keeps the scale honest: each keyframe's height is nudged toward the measured one, h<sub>kf</sub> ← h<sub>kf</sub> + 0.3(h<sub>rng</sub> − h<sub>kf</sub>). The map starts from the platform tags. When the tags come back into view, the loop closes and the drift is spread back over the keyframes since, in proportion to how far along the path each one is.</p><p><strong>Child firmware.</strong> The ESP32&#8209;S3 captures grayscale frames and streams them as JPEG over Wi-Fi. The ESP32&#8209;C6 runs micro-ROS, receives commands and setpoints from the ground station, and talks MAVLink to PX4 over UART. If it loses the ground station for about two seconds, it lands the child.</p><p><strong>Parent.</strong> The Jetson runs MAVROS to talk to PX4, OpenVINS for visual-inertial odometry with the RealSense camera, YOLO, and the node that drives the latch servo.</p><p><strong>PX4.</strong> Both drones fly on PX4's four cascaded control loops: position (P, 50 to 100&nbsp;Hz) feeds velocity (PID), which feeds attitude (P, about 250&nbsp;Hz), which feeds body rate (PID, 400&nbsp;Hz). Our software sends setpoints, and PX4 does the rest.</p></div>
+        </details>
+        <details class="fold" id="impl-system">
+          <summary><span class="fold__q">How the whole system works</span><span class="fold__peek">One mission, from take-off to docking, step by step.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><ol><li><strong>Take off together.</strong> With the child stowed and the latch locked, the parent arms and takes off.</li><li><strong>Fly out.</strong> The parent flies to the release point, one axis at a time, and lands. On the way, its camera watches for the target and remembers it as a hint.</li><li><strong>Release.</strong> The latch unlocks. The child arms, takes off and climbs to its cruise height. Its home is now the platform.</li><li><strong>Search.</strong> The child flies a lawnmower sweep over the search area, starting at the parent's hint if there is one. It holds position with optical flow, ORB-SLAM tracks where it is, and its frames go to the ground station for YOLO.</li><li><strong>Find the ball.</strong> When YOLO finds the ball, the coordinator sends the child over it to descend and hover, and marks its position.</li><li><strong>Dock.</strong> The child flies back over the platform and finds the tags. It lines up its position and heading with the platform and descends while centred, only on fresh tag fixes, into the funnels. Once it rests on the platform, it disarms and the latch locks.</li><li><strong>Fly home.</strong> The parent takes off with the child on board, flies back and lands.</li></ol><p>At every step, the coordinator checks for timeouts and lost telemetry, and the operator can abort from RViz. An abort lands every flying drone where it is.</p></div>
+        </details>
+      </div>
     </div>
   </div>
 </section>
@@ -765,78 +1164,133 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   <div class="edge edge--b" aria-hidden="true"></div>
   <div class="wrap">
     <header class="sec-head">
-      <h2 class="h2" id="shows-title" data-reveal>Experimental Results</h2>
-      <p class="lead" data-reveal>Flight testing, perception performance and lessons from system integration.</p>
+      <h2 class="h2" id="shows-title" data-reveal>Results</h2>
+      <p class="lead" data-reveal>Both drones fly under ROS control without GPS. The child holds its position and maps the ground with ORB-SLAM, and the coordinator runs every phase of the mission. Docking in mid-air and a joint search were not finished.</p>
     </header>
-    <ul class="notes">
-      <li class="note" data-reveal>
-        <div class="note__top"><span class="note__num">01</span></div>
-        <h3 class="h3">Flight Tests</h3>
-        <p>Position hold, flight duration and trajectory tracking. Add recorded tests and videos.</p>
-        <span class="status">Data to add</span>
-      </li>
-      <li class="note" data-reveal style="--i:1">
-        <div class="note__top"><span class="note__num">02</span></div>
-        <h3 class="h3">Perception &amp; Localization</h3>
-        <p>Marker detection, ball detection and pose-estimation performance.</p>
-        <span class="status">Data to add</span>
-      </li>
-      <li class="note" data-reveal style="--i:2">
-        <div class="note__top"><span class="note__num">03</span></div>
-        <h3 class="h3">Camera Integration</h3>
-        <p>RGB and depth capture verified independently; remote streaming remained a challenge in the local Jetson test.</p>
-        <span class="status status--test">Integration test</span>
-      </li>
-      <li class="note" data-reveal>
-        <div class="note__top"><span class="note__num">04</span></div>
-        <h3 class="h3">Engineering Challenges</h3>
-        <p>Weight, power, communication reliability and flight stability.</p>
-        <span class="status status--talk">Discussion</span>
-      </li>
-      <li class="note" data-reveal style="--i:1">
-        <div class="note__top"><span class="note__num">05</span></div>
-        <h3 class="h3">Conclusion &amp; Future Work</h3>
-        <p>Summarize achieved objectives, limitations and the next steps toward autonomous recovery.</p>
-        <span class="status status--talk">Discussion</span>
-      </li>
-    </ul>
-    <p class="results__foot" data-reveal>Measured results and demonstration media will be added by the project team.</p>
+    <div class="rrows-wrap" id="results-a">
+      <div class="writeup__head"><div><h3 class="h3">What we tested</h3><p>Five parts of the system, what we found, and what is still to measure.</p></div><button class="writeup__all" type="button" aria-expanded="false">Open all</button></div>
+      <div class="rrows">
+      <details class="rrow" id="r-flight">
+        <summary><span class="rrow__num">01</span><span class="rrow__main"><span class="rrow__title">Flight tests</span><span class="rrow__sum">Both drones fly under ROS control, and the child holds its position over the ground.</span></span><span class="rrow__side"><span class="status status--ok">Worked</span><span class="rrow__key"><strong>92&nbsp;g</strong>child drone</span></span><span class="fold__icon" aria-hidden="true"></span></summary>
+        <div class="rrow__body"><div class="rtext"><p>We flew each drone on its own, with commands sent from ROS on the ground station. The parent flew with the child docked on its platform, and the child flew on its own outdoors.</p><p><strong>Position hold.</strong> The child holds its position over the ground with its downward optical-flow sensor and rangefinder. To test it, we pushed it off its spot with a piece of cardboard, and it flew back to where it had been.</p><p><strong>Weight and flight time.</strong> Each version of the child was lighter and flew longer than the one before.</p><table class="rtable"><thead><tr><th scope="col">Child</th><th scope="col">Weight</th><th scope="col">Flight time</th></tr></thead><tbody><tr><th scope="row">V1</th><td>130&nbsp;g</td><td>about 1&nbsp;min 20&nbsp;s</td></tr><tr><th scope="row">V2</th><td class="tbd">to add</td><td class="tbd">to add</td></tr><tr><th scope="row">V3</th><td>92&nbsp;g</td><td>about 3&nbsp;min 50&nbsp;s</td></tr></tbody></table><p class="todo"><span>To add</span>How far the child drifted while holding position, and over how long. Flight times for the parent.</p></div><div class="rrow__aside"><ul class="rmetrics"><li><strong>92&nbsp;g</strong><span>child drone (V3), down from 130&nbsp;g</span></li><li><strong>3&nbsp;min&nbsp;50&nbsp;s</strong><span>child flight time (V3), up from 1&nbsp;min&nbsp;20&nbsp;s</span></li></ul><figure class="rfig rfig--v"><div class="rfig__media"><video controls muted loop playsinline preload="none" poster="media/position-hold.jpg" aria-label="Child position hold"><source src="media/position-hold.mp4" type="video/mp4"></video></div><figcaption>Position hold: pushed off its spot, the child flies back.</figcaption></figure></div></div>
+      </details>
+      <details class="rrow" id="r-slam">
+        <summary><span class="rrow__num">02</span><span class="rrow__main"><span class="rrow__title">Localization and mapping</span><span class="rrow__sum">ORB-SLAM tracked the child and stitched what its camera saw into top-down maps.</span></span><span class="rrow__side"><span class="status status--ok">Worked</span><span class="rrow__key"><strong>4</strong>flights mapped</span></span><span class="fold__icon" aria-hidden="true"></span></summary>
+        <div class="rrow__body"><div class="rtext"><p>ORB-SLAM runs on the ground station, on the frames from the child's downward camera. It starts its map from the platform tags, tracks the child from frame to frame, and paints each frame into one top-down picture of the ground.</p><p>The figure shows four test flights from 9&nbsp;December. Each map is built from 1250 to 1885 camera frames, with the child's path drawn in blue. Two of the maps are turned to line up with the GPS path that PX4 logged on the same flight, so the two paths can be compared.</p><p class="todo"><span>To add</span>How far the SLAM path drifted from the GPS path, and when tracking was lost.</p></div><div class="rrow__aside"><ul class="rmetrics"><li><strong>4</strong><span>test flights mapped on 9&nbsp;December</span></li><li><strong>1250 to 1885</strong><span>camera frames in each map</span></li></ul><figure class="rfig rfig--1"><div class="rfig__media"><img src="img/slam-mosaic.webp" alt="Four top-down maps stitched from the child camera, each with the child's path drawn in blue" loading="lazy"></div><figcaption>Four test flights: the map from each, with the child's path in blue, beside a frame from its camera.</figcaption></figure></div></div>
+      </details>
+      <details class="rrow" id="r-vision">
+        <summary><span class="rrow__num">03</span><span class="rrow__main"><span class="rrow__title">Perception</span><span class="rrow__sum">YOLO finds the ball in the child's grayscale frames, and the platform tags are found from the child's camera.</span></span><span class="rrow__side"><span class="status status--tested">Tested</span><span class="rrow__key"><strong>93 to 97%</strong>found, offline test</span></span><span class="fold__icon" aria-hidden="true"></span></summary>
+        <div class="rrow__body"><div class="rtext"><p>We trained YOLO on synthetic images: cut-outs of the ball pasted onto photos of grass, at the size the camera sees it from each height, so nothing had to be labelled by hand. We trained it on grayscale images, because the child's ESP32-S3 camera streams in grayscale. The child's frames go to the ground station, where YOLO runs on the laptop. The parent runs YOLO on its Jetson, with the RealSense camera.</p><p><strong>Offline test.</strong> Before flying, we tested the detector on park photos of our earlier purple ball, edited to look like the child's camera. It found 93 to 97% of balls that were 44 to 60 pixels across, their size from 2&nbsp;m and below, and 60 to 67% at 24 to 32 pixels. It reported a ball in 1 of 40 frames of empty grass.</p><p><strong>On the child.</strong> In the frame shown, from the child's camera, YOLO found the ball with a confidence of 0.91.</p><p>The ArUco tags on the platform are detected in the child's frames. Each detection gives the child's position and heading relative to the platform, which is what it lines up with to dock.</p><p class="todo"><span>To add</span>How often YOLO found the orange ball on your test flights, and how often it reported a ball that was not there.</p></div><div class="rrow__aside"><ul class="rmetrics"><li><strong>93 to 97%</strong><span>balls found from 2&nbsp;m and below, in an offline test</span></li><li><strong>1 in 40</strong><span>frames of empty grass with a false ball</span></li></ul><figure class="rfig rfig--2"><div class="rfig__media"><img src="img/yolo-det.webp" alt="Grayscale frame from the child camera with the ball detected, confidence 0.91" loading="lazy"><img src="img/aruco-det.webp" alt="Child camera view of the platform with its ArUco tags detected" loading="lazy"></div><figcaption>Left: YOLO finds the ball in a frame from the child. Right: the platform tags, detected from the child's camera.</figcaption></figure></div></div>
+      </details>
+      <details class="rrow" id="r-camera">
+        <summary><span class="rrow__num">04</span><span class="rrow__main"><span class="rrow__title">Camera integration</span><span class="rrow__sum">The RealSense captured colour and depth on the Jetson. Streaming it to the ground station was still a challenge.</span></span><span class="rrow__side"><span class="status status--part">Partly worked</span></span><span class="fold__icon" aria-hidden="true"></span></summary>
+        <div class="rrow__body"><div class="rtext"><p>On the parent, we tested the Intel RealSense D435i with the Jetson Orin Nano. Colour and depth capture each worked when we tested them on their own.</p><p>Streaming the camera from the Jetson to the ground station remained a challenge in our local test.</p><p class="todo"><span>To add</span>The frame rates you got, and what limited the stream.</p></div><div class="rrow__aside"><figure class="rfig rfig--1"><div class="rfig__media"><img src="img/realsense-case.webp" alt="CAD model of the case for the RealSense camera" loading="lazy"></div><figcaption>The case we designed for the RealSense camera on the parent.</figcaption></figure></div></div>
+      </details>
+      <details class="rrow" id="r-mission">
+        <summary><span class="rrow__num">05</span><span class="rrow__main"><span class="rrow__title">Mission and docking</span><span class="rrow__sum">The coordinator runs every phase of the mission. Docking in mid-air was not yet reliable.</span></span><span class="rrow__side"><span class="status status--part">Partly worked</span></span><span class="fold__icon" aria-hidden="true"></span></summary>
+        <div class="rrow__body"><div class="rtext"><p>The coordinator on the ground station runs the mission as a sequence of phases and sends each drone its next command. The RViz recording shows a run through every phase: idle, child outbound, mapping, docking and mapped.</p><p>Three goals were not reached by the showcase. Landing the child on the parent in mid-air was not yet reliable. The two drones did not yet search as one team. And they did not yet share feature matches between the parent's and the child's cameras, which would let them build one map together.</p><p class="todo"><span>To add</span>How many docking attempts you made, how many worked, and what went wrong in the others.</p></div><div class="rrow__aside"><figure class="rfig rfig--v"><div class="rfig__media"><video controls muted loop playsinline preload="none" poster="media/mission-rviz.jpg" aria-label="A mission in RViz"><source src="media/mission-rviz.mp4" type="video/mp4"></video></div><figcaption>The coordinator in RViz, from idle through mapping to docking. Child in blue, parent in orange.</figcaption></figure></div></div>
+      </details>
+      </div>
+    </div>
+
+    <!-- Video bank: to add a video, put the .mp4 and a poster .jpg in media/ and add one entry to the list (and to video-data below). -->
+    <div class="reel" id="media" data-bank>
+      <div class="reel__head">
+        <h3 class="h3">Video bank</h3>
+        <p>Every video from our tests. Pick one to play it.</p>
+      </div>
+      <div class="theater">
+        <div class="theater__main"><div class="stage"><video controls muted loop playsinline preload="metadata" poster="media/demo.jpg"><source src="media/demo.mp4" type="video/mp4"></video></div><div class="stage__meta"><p class="vitem__cat" data-f="cat"></p><h3 class="stage__title" data-f="title"></h3><p class="stage__desc" data-f="desc"></p></div></div>
+        <div class="theater__side"><div class="chips" role="group" aria-label="Show videos of one kind"><button type="button" data-cat="All" aria-pressed="true">All</button><button type="button" data-cat="Results" aria-pressed="false">Results</button><button type="button" data-cat="Sim" aria-pressed="false">Sim</button><button type="button" data-cat="Testing" aria-pressed="false">Testing</button><button type="button" data-cat=":(" aria-pressed="false">:(</button></div><ul class="vlist"><li data-vcat="Results"><a class="vitem" href="media/demo.mp4" data-vid="demo"><span class="vthumb"><img src="media/demo.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">2:00</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Two-minute demo</strong><span class="vitem__desc">Our first test flight, mapping, the ball search and the parent flights, in one video.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/grid-15-37.mp4" data-vid="grid-15-37"><span class="vthumb"><img src="media/grid-15-37.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:15</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Autonomous grid flight, 16 Dec 15:37</strong><span class="vitem__desc">Autonomous: the parent flies the whole grid on its own, with no pilot steering. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/grid-15-41.mp4" data-vid="grid-15-41"><span class="vthumb"><img src="media/grid-15-41.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:15</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Autonomous grid flight, 16 Dec 15:41</strong><span class="vitem__desc">Autonomous: the parent flies the whole grid on its own, with no pilot steering. This one climbs to about 10&nbsp;m. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/grid-16-11.mp4" data-vid="grid-16-11"><span class="vthumb"><img src="media/grid-16-11.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:28</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Autonomous grid flight, 16 Dec 16:11</strong><span class="vitem__desc">Autonomous: the parent flies the whole grid on its own, with no pilot steering. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/grid-16-55.mp4" data-vid="grid-16-55"><span class="vthumb"><img src="media/grid-16-55.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:19</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Autonomous grid flight, 16 Dec 16:55</strong><span class="vitem__desc">Autonomous: the parent flies the whole grid on its own, with no pilot steering. The log ends in mid-air, 82&nbsp;s in. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/manual-1652.mp4" data-vid="manual-1652"><span class="vthumb"><img src="media/manual-1652.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:28</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Manual flight mapping, 9 Dec 16:52</strong><span class="vitem__desc">The parent flown by hand. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/manual-1643.mp4" data-vid="manual-1643"><span class="vthumb"><img src="media/manual-1643.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:26</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Manual flight mapping, 9 Dec 16:43</strong><span class="vitem__desc">The parent flown by hand. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/child-grid.mp4" data-vid="child-grid"><span class="vthumb"><img src="media/child-grid.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:17</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Child grid search in RViz</strong><span class="vitem__desc">The child's 10 Dec flight rebuilt in RViz, with its camera view on the left. 5.4× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/ball-search.mp4" data-vid="ball-search"><span class="vthumb"><img src="media/ball-search.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:22</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Ball search: parent and child</strong><span class="vitem__desc">One parent flight and one child flight in RViz. The orange sphere is where each found the ball. 3× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/all-parent.mp4" data-vid="all-parent"><span class="vthumb"><img src="media/all-parent.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:21</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Four parent flights at once</strong><span class="vitem__desc">Four ground maps being painted side by side, one for each parent flight. 5 to 7× speed.</span></span></a></li><li data-vcat="Results"><a class="vitem" href="media/pair.mp4" data-vid="pair"><span class="vthumb"><img src="media/pair.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">1:05</span></span><span class="vitem__text"><span class="vitem__cat">Results</span><strong>Parent and child on one map</strong><span class="vitem__desc">The parent's and the child's flights in RViz on the parent's map, with their takeoffs lined up. They flew a day apart. 2× speed.</span></span></a></li><li data-vcat="Sim"><a class="vitem" href="media/mission-rviz.mp4" data-vid="mission-rviz"><span class="vthumb"><img src="media/mission-rviz.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:54</span></span><span class="vitem__text"><span class="vitem__cat">Sim</span><strong>A mission in RViz</strong><span class="vitem__desc">The coordinator steps through each phase of a mission: idle, child outbound, mapping, docking and mapped. Child in blue, parent in orange.</span></span></a></li><li data-vcat="Sim"><a class="vitem" href="media/sim-1.mp4" data-vid="sim-1"><span class="vthumb"><img src="media/sim-1.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:42</span></span><span class="vitem__text"><span class="vitem__cat">Sim</span><strong>Sim: the parent finds the ball</strong><span class="vitem__desc">A full mission in simulation. The child launches off the parent in the air, both search their half of the field, and the child docks back on the parent in the air. 2× speed.</span></span></a></li><li data-vcat="Sim"><a class="vitem" href="media/sim-2.mp4" data-vid="sim-2"><span class="vthumb"><img src="media/sim-2.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:32</span></span><span class="vitem__text"><span class="vitem__cat">Sim</span><strong>Sim: the child finds the ball</strong><span class="vitem__desc">A full mission in simulation. The child launches off the parent in the air, both search their half of the field, and the child docks back on the parent in the air. 2× speed.</span></span></a></li><li data-vcat="Sim"><a class="vitem" href="media/sim-3.mp4" data-vid="sim-3"><span class="vthumb"><img src="media/sim-3.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:54</span></span><span class="vitem__text"><span class="vitem__cat">Sim</span><strong>Sim: neither finds the ball</strong><span class="vitem__desc">The ball is just past the far edge of the field, so the drones sweep every lane, then dock. The child launches off the parent in the air, both search their half of the field, and the child docks back on the parent in the air. 2× speed.</span></span></a></li><li data-vcat="Sim"><a class="vitem" href="media/sim-4.mp4" data-vid="sim-4"><span class="vthumb"><img src="media/sim-4.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:54</span></span><span class="vitem__text"><span class="vitem__cat">Sim</span><strong>Sim: map the field and mark the ball</strong><span class="vitem__desc">Mapping mode: the ball is marked where it was seen, and both drones finish every lane. The child launches off the parent in the air, both search their half of the field, and the child docks back on the parent in the air. 2× speed.</span></span></a></li><li data-vcat="Testing"><a class="vitem" href="media/first-flight.mp4" data-vid="first-flight"><span class="vthumb"><img src="media/first-flight.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:15</span></span><span class="vitem__text"><span class="vitem__cat">Testing</span><strong>First test flight</strong><span class="vitem__desc">Filmed from above with a DJI drone. 2× speed.</span></span></a></li><li data-vcat="Testing"><a class="vitem" href="media/carry.mp4" data-vid="carry"><span class="vthumb"><img src="media/carry.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:05</span></span><span class="vitem__text"><span class="vitem__cat">Testing</span><strong>Parent carrying the child</strong><span class="vitem__desc">The parent flying with the child docked on its platform, at an outdoor test.</span></span></a></li><li data-vcat="Testing"><a class="vitem" href="media/position-hold.mp4" data-vid="position-hold"><span class="vthumb"><img src="media/position-hold.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:04</span></span><span class="vitem__text"><span class="vitem__cat">Testing</span><strong>Child position hold</strong><span class="vitem__desc">Pushed off its spot with a piece of cardboard, the child flies back. It holds position with its optical-flow sensor and rangefinder.</span></span></a></li><li data-vcat="Testing"><a class="vitem" href="media/aerial.mp4" data-vid="aerial"><span class="vthumb"><img src="media/aerial.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:10</span></span><span class="vitem__text"><span class="vitem__cat">Testing</span><strong>Test flight from above</strong><span class="vitem__desc">A test flight, filmed from above with a DJI Mini 3.</span></span></a></li><li data-vcat="Testing"><a class="vitem" href="media/pergola.mp4" data-vid="pergola"><span class="vthumb"><img src="media/pergola.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:43</span></span><span class="vitem__text"><span class="vitem__cat">Testing</span><strong>Child flying down a walkway</strong><span class="vitem__desc">The child on an outdoor test flight, filmed on a phone.</span></span></a></li><li data-vcat=":("><a class="vitem" href="media/power-cut.mp4" data-vid="power-cut"><span class="vthumb"><img src="media/power-cut.jpg" alt="" loading="lazy"><span class="vthumb__play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="vthumb__dur">0:11</span></span><span class="vitem__text"><span class="vitem__cat">:(</span><strong>Power cut mid-flight</strong><span class="vitem__desc">A power cut 26.5&nbsp;s into this 9 Dec flight stopped the camera, so the drone keeps moving with nothing painted. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5× speed.</span></span></a></li></ul></div>
+      </div>
+    </div>
+
   </div>
 </section>
 
-<!-- 05 · extras: add biographies, individual contributions and report materials -->
-<section id="live" class="extras" aria-labelledby="live-title">
+<!-- 05 · conclusion -->
+<section id="conclusion" class="concl" aria-labelledby="conclusion-title">
   <div class="edge" aria-hidden="true"></div>
   <div class="wrap">
-    <header class="extras__head">
-      <p class="kicker" data-reveal>Extra (Resources)</p>
-      <h2 class="extras__title" id="live-title" data-reveal>Team &amp; Materials</h2>
-      <p class="extras__by" data-reveal>UC Berkeley · EECS 106A · Fall 2026</p>
-      <p class="lead" data-reveal>A collaborative robotics project spanning mechanical design, embedded systems, computer vision and autonomous flight.</p>
+    <header class="sec-head">
+      <h2 class="h2" id="conclusion-title" data-reveal>Conclusion</h2>
+      <p class="lead" data-reveal>The hardware met most of its targets, and each part of the autonomy works on its own. What is missing is the last step: reliable docking, and two drones searching as one team.</p>
     </header>
-    <ul class="crew">
-      <li class="mate" data-reveal style="--i:0"><span class="mate__avatar" aria-hidden="true">MA</span><span class="mate__name">Michael Alfaro</span><span class="mate__bio">Biography and contributions to add</span></li>
-      <li class="mate" data-reveal style="--i:1"><span class="mate__avatar" aria-hidden="true">JL</span><span class="mate__name">Jaehyun (Jay) Lim</span><span class="mate__bio">Biography and contributions to add</span></li>
-      <li class="mate" data-reveal style="--i:2"><span class="mate__avatar" aria-hidden="true">EL</span><span class="mate__name">Eric Lind</span><span class="mate__bio">Biography and contributions to add</span></li>
-      <li class="mate" data-reveal style="--i:3"><span class="mate__avatar" aria-hidden="true">GM</span><span class="mate__name">Guari Mutha</span><span class="mate__bio">Biography and contributions to add</span></li>
-      <li class="mate" data-reveal style="--i:4"><span class="mate__avatar" aria-hidden="true">DP</span><span class="mate__name">Diego Padilla</span><span class="mate__bio">Biography and contributions to add</span></li>
-    </ul>
-    <div class="pack" data-reveal>
-      <div class="pack__head">
-        <h3 class="h3">Additional Materials</h3>
+    <div class="writeup" id="conclusion-more">
+      <div class="writeup__head">
+        <div>
+          <h3 class="h3">In detail</h3>
+          <p>The design criteria, the difficulties, and what we would change.</p>
+        </div>
+        <button class="writeup__all" type="button" aria-expanded="false">Open all</button>
       </div>
-      <!-- Add the repository link, bill of materials, CAD files, equations and technical documentation here (turn each item into a link). -->
-      <ul class="checklist">
-        <li>Repository <small>to add</small></li>
-        <li>Bill of materials <small>to add</small></li>
-        <li>CAD files <small>to add</small></li>
-        <li>Equations <small>to add</small></li>
-        <li>Technical documentation <small>to add</small></li>
-      </ul>
+      <div class="folds">
+        <details class="fold" id="conclusion-criteria">
+          <summary><span class="fold__q">How well we met the design criteria</span><span class="fold__peek">The hardware met its targets. Full autonomy is still ahead.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p>The hardware met most of its criteria. The parent lifts itself and the child and flies under ROS control. The child came in at 92&nbsp;g, light enough to carry, and still holds its own position over the ground. The platform has its funnels, tags and latch, and the child can be stowed and carried.</p><p>The autonomy goals were partly met. Localization without GPS works on both drones, with OpenVINS on the parent and optical flow plus SLAM on the child, and the coordinator runs the full mission sequence. What is missing is the last step from working parts to a working whole: reliable docking, and two drones searching as one team.</p></div>
+        </details>
+        <details class="fold" id="conclusion-hard">
+          <summary><span class="fold__q">What made it hard</span><span class="fold__peek">Crashes, batteries, daylight, and getting everything to talk to each other.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><ul><li><strong>Crashes meant rebuilding.</strong> A failed test often meant a broken part, and rebuilding before the next flight.</li><li><strong>Battery endurance.</strong> With under four minutes of flight on the child, every test was short.</li><li><strong>Sensor cost against performance.</strong> The sensors that perform best are also the most expensive and the heaviest, so every sensor choice was a compromise.</li><li><strong>System integration.</strong> Two flight controllers, a Jetson, two ESP32 boards and a laptop have to agree on frames, timing and messages over Wi-Fi. For example, the child's camera turned out to produce mirror images, which reverses every turn in anything built from them until the frames are flipped.</li><li><strong>Limited flight time for the parent.</strong> We could only fly the parent legally at limited times, and only in daylight.</li><li><strong>Defective hardware.</strong> Some parts were defective and had to be replaced.</li><li><strong>Little time to tune.</strong> With short flights and limited flying time, we had few chances to tune the controllers and estimators.</li></ul></div>
+        </details>
+        <details class="fold" id="conclusion-next">
+          <summary><span class="fold__q">Flaws, hacks, and what we would do next</span><span class="fold__peek">Release and dock in flight, search together, and share one map.</span><span class="fold__icon" aria-hidden="true"></span></summary>
+          <div class="fold__body"><p>Some shortcuts are still in the design. The parent lands to release and to recover the child, instead of doing either in flight. Moves are Manhattan, one axis at a time, which is easy to check but slow. The search hint the parent passes to the child assumes both flight controllers agree on north, since each drone works in its own local frame. And much of the child's perception depends on the Wi-Fi link to the ground station.</p><p>With more time, we would release and dock the child in flight, which needs the child's take-off altitude to be measured from where it arms rather than as an absolute height. We would run a coordinated search with both drones covering separate lanes, match features between the two drones' cameras so they share one map, and move more of the child's processing onboard. We had started on that last one by replacing the child's two ESP32 boards with a Raspberry Pi Zero 2 W.</p></div>
+        </details>
+      </div>
     </div>
   </div>
 </section>
+
+<!-- 06 · team -->
+<section id="team" class="extras" aria-labelledby="team-title">
+  <div class="edge" aria-hidden="true"></div>
+  <div class="wrap">
+    <header class="extras__head">
+      <p class="kicker" data-reveal>Team 26</p>
+      <h2 class="extras__title" id="team-title" data-reveal>Team</h2>
+      <p class="extras__by" data-reveal>UC Berkeley · EECS 106A · Fall 2026</p>
+      <p class="lead" data-reveal>A collaborative robotics project spanning mechanical design, embedded systems, computer vision and autonomous flight.</p>
+    </header>
+    <!-- Team: for each person, add a short bio (a sentence or two) and the main things they built. -->
+    <ul class="crew">
+      <li class="mate" data-reveal style="--i:0"><span class="mate__avatar" aria-hidden="true">MA</span><span class="mate__name">Michael Alfaro</span><span class="mate__bio">Short bio to add.</span><span class="mate__did"><b>Contributions</b>To add.</span></li>
+      <li class="mate" data-reveal style="--i:1"><span class="mate__avatar" aria-hidden="true">JL</span><span class="mate__name">Jaehyun (Jay) Lim</span><span class="mate__bio">Short bio to add.</span><span class="mate__did"><b>Contributions</b>To add.</span></li>
+      <li class="mate" data-reveal style="--i:2"><span class="mate__avatar" aria-hidden="true">EL</span><span class="mate__name">Eric Lind</span><span class="mate__bio">Short bio to add.</span><span class="mate__did"><b>Contributions</b>To add.</span></li>
+      <li class="mate" data-reveal style="--i:3"><span class="mate__avatar" aria-hidden="true">GM</span><span class="mate__name">Guari Mutha</span><span class="mate__bio">Short bio to add.</span><span class="mate__did"><b>Contributions</b>To add.</span></li>
+      <li class="mate" data-reveal style="--i:4"><span class="mate__avatar" aria-hidden="true">DP</span><span class="mate__name">Diego Padilla</span><span class="mate__bio">Short bio to add.</span><span class="mate__did"><b>Contributions</b>To add.</span></li>
+    </ul>
+  </div>
+</section>
+
+<!-- 07 · additional materials: three links (code, CAD, bill of materials) -->
+<section id="materials" class="extras extras--mats" aria-labelledby="materials-title">
+  <div class="wrap">
+    <header class="extras__head">
+      <h2 class="extras__title" id="materials-title" data-reveal>Additional materials</h2>
+      <p class="lead" data-reveal>Our code, our CAD models and our bill of materials.</p>
+    </header>
+    <ul class="tiles">
+      <li data-reveal style="--i:0"><a class="tile tile--gh" href="https://github.com/Jay5X-21/project-o" target="_blank" rel="noopener">
+        <span class="tile__icon"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></span>
+        <span class="tile__go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></span>
+        <span class="tile__text"><span class="tile__where">GitHub</span><strong class="tile__title">Code</strong><span class="tile__what">ROS&nbsp;2 packages, launch files, firmware and setup guides.</span></span>
+      </a></li>
+      <li data-reveal style="--i:1"><a class="tile tile--cad" href="https://cad.onshape.com/documents?nodeId=f9d15fbcba03416f52691d45&amp;resourceType=folder" target="_blank" rel="noopener">
+        <span class="tile__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8 20 7.4v9.2L12 21.2 4 16.6V7.4zM4 7.4l8 4.6 8-4.6M12 12v9.2"/></svg></span>
+        <span class="tile__go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></span>
+        <span class="tile__text"><span class="tile__where">Onshape</span><strong class="tile__title">CAD models</strong><span class="tile__what">The parts we designed, in 3D.</span></span>
+      </a></li>
+      <li data-reveal style="--i:2"><a class="tile tile--bom" href="https://docs.google.com/spreadsheets/d/1fOYG8FUdN4e25Tsa1jMrQgwaSxj-4uE_WFtWpaC06pI/edit?usp=sharing" target="_blank" rel="noopener">
+        <span class="tile__icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9h17M3.5 14.5h17M9.5 9v11.5"/></svg></span>
+        <span class="tile__go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></span>
+        <span class="tile__text"><span class="tile__where">Google Sheets</span><strong class="tile__title">Bill of materials</strong><span class="tile__what">Our parts list, in one spreadsheet.</span></span>
+      </a></li>
+    </ul>
+  </div>
+</section>
 </main>
+<script type="application/json" id="video-data">[{"id": "demo", "title": "Two-minute demo", "cat": "Results", "dur": "2:00", "src": "media/demo.mp4", "poster": "media/demo.jpg", "desc": "Our first test flight, mapping, the ball search and the parent flights, in one video."}, {"id": "grid-15-37", "title": "Autonomous grid flight, 16 Dec 15:37", "cat": "Results", "dur": "0:15", "src": "media/grid-15-37.mp4", "poster": "media/grid-15-37.jpg", "desc": "Autonomous: the parent flies the whole grid on its own, with no pilot steering. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5\u00d7 speed."}, {"id": "grid-15-41", "title": "Autonomous grid flight, 16 Dec 15:41", "cat": "Results", "dur": "0:15", "src": "media/grid-15-41.mp4", "poster": "media/grid-15-41.jpg", "desc": "Autonomous: the parent flies the whole grid on its own, with no pilot steering. This one climbs to about 10&nbsp;m. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5\u00d7 speed."}, {"id": "grid-16-11", "title": "Autonomous grid flight, 16 Dec 16:11", "cat": "Results", "dur": "0:28", "src": "media/grid-16-11.mp4", "poster": "media/grid-16-11.jpg", "desc": "Autonomous: the parent flies the whole grid on its own, with no pilot steering. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5\u00d7 speed."}, {"id": "grid-16-55", "title": "Autonomous grid flight, 16 Dec 16:55", "cat": "Results", "dur": "0:19", "src": "media/grid-16-55.mp4", "poster": "media/grid-16-55.jpg", "desc": "Autonomous: the parent flies the whole grid on its own, with no pilot steering. The log ends in mid-air, 82&nbsp;s in. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5\u00d7 speed."}, {"id": "manual-1652", "title": "Manual flight mapping, 9 Dec 16:52", "cat": "Results", "dur": "0:28", "src": "media/manual-1652.mp4", "poster": "media/manual-1652.jpg", "desc": "The parent flown by hand. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5\u00d7 speed."}, {"id": "manual-1643", "title": "Manual flight mapping, 9 Dec 16:43", "cat": "Results", "dur": "0:26", "src": "media/manual-1643.mp4", "poster": "media/manual-1643.jpg", "desc": "The parent flown by hand. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5\u00d7 speed."}, {"id": "child-grid", "title": "Child grid search in RViz", "cat": "Results", "dur": "0:17", "src": "media/child-grid.mp4", "poster": "media/child-grid.jpg", "desc": "The child's 10 Dec flight rebuilt in RViz, with its camera view on the left. 5.4\u00d7 speed."}, {"id": "ball-search", "title": "Ball search: parent and child", "cat": "Results", "dur": "0:22", "src": "media/ball-search.mp4", "poster": "media/ball-search.jpg", "desc": "One parent flight and one child flight in RViz. The orange sphere is where each found the ball. 3\u00d7 speed."}, {"id": "all-parent", "title": "Four parent flights at once", "cat": "Results", "dur": "0:21", "src": "media/all-parent.mp4", "poster": "media/all-parent.jpg", "desc": "Four ground maps being painted side by side, one for each parent flight. 5 to 7\u00d7 speed."}, {"id": "pair", "title": "Parent and child on one map", "cat": "Results", "dur": "1:05", "src": "media/pair.mp4", "poster": "media/pair.jpg", "desc": "The parent's and the child's flights in RViz on the parent's map, with their takeoffs lined up. They flew a day apart. 2\u00d7 speed."}, {"id": "mission-rviz", "title": "A mission in RViz", "cat": "Sim", "dur": "0:54", "src": "media/mission-rviz.mp4", "poster": "media/mission-rviz.jpg", "desc": "The coordinator steps through each phase of a mission: idle, child outbound, mapping, docking and mapped. Child in blue, parent in orange."}, {"id": "sim-1", "title": "Sim: the parent finds the ball", "cat": "Sim", "dur": "0:42", "src": "media/sim-1.mp4", "poster": "media/sim-1.jpg", "desc": "A full mission in simulation. The child launches off the parent in the air, both search their half of the field, and the child docks back on the parent in the air. 2\u00d7 speed."}, {"id": "sim-2", "title": "Sim: the child finds the ball", "cat": "Sim", "dur": "0:32", "src": "media/sim-2.mp4", "poster": "media/sim-2.jpg", "desc": "A full mission in simulation. The child launches off the parent in the air, both search their half of the field, and the child docks back on the parent in the air. 2\u00d7 speed."}, {"id": "sim-3", "title": "Sim: neither finds the ball", "cat": "Sim", "dur": "0:54", "src": "media/sim-3.mp4", "poster": "media/sim-3.jpg", "desc": "The ball is just past the far edge of the field, so the drones sweep every lane, then dock. The child launches off the parent in the air, both search their half of the field, and the child docks back on the parent in the air. 2\u00d7 speed."}, {"id": "sim-4", "title": "Sim: map the field and mark the ball", "cat": "Sim", "dur": "0:54", "src": "media/sim-4.mp4", "poster": "media/sim-4.jpg", "desc": "Mapping mode: the ball is marked where it was seen, and both drones finish every lane. The child launches off the parent in the air, both search their half of the field, and the child docks back on the parent in the air. 2\u00d7 speed."}, {"id": "first-flight", "title": "First test flight", "cat": "Testing", "dur": "0:15", "src": "media/first-flight.mp4", "poster": "media/first-flight.jpg", "desc": "Filmed from above with a DJI drone. 2\u00d7 speed."}, {"id": "carry", "title": "Parent carrying the child", "cat": "Testing", "dur": "0:05", "src": "media/carry.mp4", "poster": "media/carry.jpg", "desc": "The parent flying with the child docked on its platform, at an outdoor test."}, {"id": "position-hold", "title": "Child position hold", "cat": "Testing", "dur": "0:04", "src": "media/position-hold.mp4", "poster": "media/position-hold.jpg", "desc": "Pushed off its spot with a piece of cardboard, the child flies back. It holds position with its optical-flow sensor and rangefinder."}, {"id": "aerial", "title": "Test flight from above", "cat": "Testing", "dur": "0:10", "src": "media/aerial.mp4", "poster": "media/aerial.jpg", "desc": "A test flight, filmed from above with a DJI Mini 3."}, {"id": "pergola", "title": "Child flying down a walkway", "cat": "Testing", "dur": "0:43", "src": "media/pergola.mp4", "poster": "media/pergola.jpg", "desc": "The child on an outdoor test flight, filmed on a phone."}, {"id": "power-cut", "title": "Power cut mid-flight", "cat": ":(", "dur": "0:11", "src": "media/power-cut.mp4", "poster": "media/power-cut.jpg", "desc": "A power cut 26.5&nbsp;s into this 9 Dec flight stopped the camera, so the drone keeps moving with nothing painted. Left: the ground mosaic, painted from the camera. Right: the same flight rebuilt in RViz from the SLAM poses. Top left: time, SLAM features matched, height and frames painted, as the map is made. 4.5\u00d7 speed."}]</script>
 
 <footer id="footer" class="foot">
   <div class="edge edge--trees" aria-hidden="true"></div>
@@ -865,9 +1319,9 @@ main > section, footer { position: relative; isolation: isolate; scroll-margin-t
   <div class="wrap">
     <p class="foot__word">O - Opossum</p>
     <div class="foot__cols">
-      <nav class="foot__col" aria-label="Footer"><h2>Project</h2><a href="#opening">Introduction</a><a href="#journey">Design</a><a href="#dome">Implementation</a></nav>
-      <div class="foot__col"><h2>Documentation</h2><a href="#shows">Results</a><a href="#live">Team &amp; Materials</a></div>
-      <div class="foot__col"><h2>UC Berkeley</h2><p>EECS 106A · Fall 2026</p></div>
+      <nav class="foot__col" aria-label="Footer"><h2>Project</h2><a href="#intro">Introduction</a><a href="#journey">Design</a><a href="#dome">Implementation</a><a href="#shows">Results</a></nav>
+      <div class="foot__col"><h2>More</h2><a href="#conclusion">Conclusion</a><a href="#team">Team</a><a href="#materials">Additional materials</a></div>
+      <div class="foot__col"><h2>UC Berkeley</h2><p>EECS 106A · Fall 2026</p><p>Team 26</p></div>
       <div class="foot__col foot__top"><a href="#opening">Back to top ↑</a></div>
     </div>
     <p class="foot__legal"><span>© 2026 Project Opossum</span></p>
@@ -1054,6 +1508,68 @@ addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(layout, 150
 layout();
 document.fonts && document.fonts.ready.then(layout);
 addEventListener('load', layout);
+
+// write-ups: open all / close all, open the fold named in the URL, redraw the topo lines after a fold moves things
+document.querySelectorAll('.writeup').forEach(w => {
+  const all = w.querySelector('.writeup__all'), folds = [...w.querySelectorAll('.fold')];
+  const sync = () => { const open = folds.every(f => f.open); all.textContent = open ? 'Close all' : 'Open all'; all.setAttribute('aria-expanded', String(open)); };
+  all.addEventListener('click', () => { const open = !folds.every(f => f.open); folds.forEach(f => { f.open = open; }); sync(); });
+  folds.forEach(f => f.addEventListener('toggle', () => { sync(); clearTimeout(rt); rt = setTimeout(layout, 420); }));
+});
+const openHash = () => { const el = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1))); if (el && el.matches('details.fold')) { el.open = true; el.scrollIntoView(); } };
+openHash();
+addEventListener('hashchange', openHash);
+// videos: loop silently while on screen; with reduced motion, keep the player controls instead
+const clips = [...document.querySelectorAll('.clip video')];
+if (!reduce && 'IntersectionObserver' in window) {
+  clips.forEach(v => v.removeAttribute('controls'));
+  const vio = new IntersectionObserver(es => es.forEach(e => {
+    const v = e.target;
+    if (e.isIntersecting) { v.preload = 'auto'; v.play().catch(() => v.setAttribute('controls', '')); }
+    else v.pause();
+  }), { threshold: .35 });
+  clips.forEach(v => vio.observe(v));
+}
+})();
+</script>
+<script>
+const VIDEOS = JSON.parse(document.getElementById('video-data').textContent);
+const byId = Object.fromEntries(VIDEOS.map(v => [v.id, v]));
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// load a video into a player; root holds the .stage and the [data-f] fields, scope holds the list items
+const loadVideo = (root, scope, id, play) => {
+  const v = byId[id]; if (!v) return;
+  const stage = root.querySelector('.stage'), video = stage.querySelector('video');
+  stage.style.setProperty('--poster', `url("${v.poster}")`);
+  if (video.dataset.id !== id) { video.dataset.id = id; video.poster = v.poster; video.src = v.src; video.setAttribute('aria-label', v.title); }
+  root.querySelectorAll('[data-f]').forEach(n => { n.textContent = v[n.dataset.f] || ''; });
+  scope.querySelectorAll('.vitem[data-vid]').forEach(a => { const on = a.dataset.vid === id; a.classList.toggle('is-on', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+  if (play) video.play().catch(() => {});
+};
+// filter chips
+document.querySelectorAll('.chips').forEach(ch => ch.addEventListener('click', e => {
+  const b = e.target.closest('[data-cat]'); if (!b) return;
+  ch.querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  ch.parentElement.closest('[data-bank]').querySelectorAll('[data-vcat]').forEach(li => { li.hidden = b.dataset.cat !== 'All' && li.dataset.vcat !== b.dataset.cat; });
+}));
+const bank = document.querySelector('.reel[data-bank]'), main = bank.querySelector('.theater__main'), video = main.querySelector('video');
+loadVideo(main, bank, 'demo', false);
+bank.addEventListener('click', e => {
+  const a = e.target.closest('.vitem[data-vid]'); if (!a) return;
+  e.preventDefault(); loadVideo(main, bank, a.dataset.vid, true);
+  if (innerWidth <= 860) main.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+});
+// play silently while on screen, like the clips were; with reduced motion it waits for the play button
+if (!reduceMotion) new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? video.play().catch(() => {}) : video.pause()), { threshold: .35 }).observe(video);
+</script>
+<script>
+(() => {
+  const wrap = document.getElementById('results-a'), all = wrap.querySelector('.writeup__all'), rows = [...wrap.querySelectorAll('.rrow')];
+  const sync = () => { const open = rows.every(r => r.open); all.textContent = open ? 'Close all' : 'Open all'; all.setAttribute('aria-expanded', String(open)); };
+  all.addEventListener('click', () => { const open = !rows.every(r => r.open); rows.forEach(r => { r.open = open; }); sync(); });
+  rows.forEach(r => r.addEventListener('toggle', sync));
+  const fromHash = () => { const r = document.getElementById(decodeURIComponent(location.hash.slice(1))); if (r && rows.includes(r)) { r.open = true; r.scrollIntoView(); } };
+  fromHash(); addEventListener('hashchange', fromHash);
 })();
 </script>
 </body>
