@@ -198,10 +198,18 @@ child_vision:
     # ball should appear at the child's height (the ball is one solid colour). Assumes nothing
     # else in view is that round. Once the camera streams colour: ball_detection: colour, plus
     # the colour settings from parent_vision.
-    ball_detection: shape
+    # ball_detection: yolo = a model trained on the ball seen from above (tools/ball_yolo),
+    # needs onnxruntime on the GCS (pip install onnxruntime). Uses ball_size_tolerance too.
+    # Pick the model for the ball you fly with (and set ball_diameter to match):
+    #   ball_yolo_purple.onnx   our purple/pink soccer ball (main; trained on park photos)
+    #   ball_yolo_soccer.onnx   a classic black-and-white soccer ball
+    # ball_detection: shape = the old round-blob detector (CircleDetector settings below).
+    ball_detection: yolo
+    ball_model: ball_yolo_purple.onnx # yolo: model file, relative to this config folder
+    ball_confidence: 0.4              # yolo: 0-1; raise it if it sees balls that aren't there
     ball_circularity: 0.85            # 4 pi area / perimeter^2: disc 1.0, square 0.785; lower if the ball is missed
     ball_size_tolerance: 1.5          # blob radius within 1.5x of the ball's at that distance
-    ball_diameter: 0.22               # size 5 soccer ball (size 4: 0.205, size 3: 0.19)
+    ball_diameter: 0.19               # our purple ball is a size 3 (size 4: 0.205, size 5: 0.22)
     ball_max_range: 8.0
     publish_debug_image: true
 

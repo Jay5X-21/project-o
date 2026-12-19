@@ -173,6 +173,12 @@ class Coordinator(Node):
         self.create_subscription(PoseStamped, f'/gcs/vision/{child}/{ball}', self.on_child_ball, 10, callback_group=self.group)
         self.create_subscription(PoseStamped, f'/gcs/vision/{p("parent_name")}/{ball}', self.on_parent_ball, 10, callback_group=self.group)
 
+        # DOCKING (disabled until docking works; see dock_child below).
+        # TODO (Gauri): Confirm docking command and state topics and types.
+        # self.docking_state = None
+        # self.docking_pub = self.create_publisher(String, f'/TODO/docking/{child}/command', 10)
+        # self.create_subscription(String, f'/TODO/docking/{child}/state', self.on_child_docking, 10, callback_group=self.group)
+
         # Publish the overall coordinator state, and the whole mission for RViz (viz_node).
         self.phase_pub = self.create_publisher(String, '/coordinator/state', 10)
         self.mission_pub = self.create_publisher(String, '/coordinator/mission', 10)
@@ -310,6 +316,8 @@ class Coordinator(Node):
 
         # get_logger provides ROS logging functions.
         self.get_logger().info(f'Sent command: {command}')
+
+    
 
     # Update the current mission phase.
     def set_phase(self, phase):
@@ -1124,6 +1132,95 @@ class Coordinator(Node):
         self.landing = 'docked'
 
         return None
+
+    # Land the parent, then the child.
+    def land_both(self, goal_handle):
+        self.check_separation = False
+
+        # A timed-out search can end mid-lane: stop both first.
+        if self.ball is None:
+            self.hold(PARENT)
+            self.hold(CHILD)
+
+        self.set_phase('LANDING_PARENT')
+        error = self.land_parent(goal_handle)
+
+        if error is not None:
+            return error
+
+        deadline = time.monotonic() + self.land_timeout
+        error = self.wait_until(goal_handle, lambda: not self.parent_armed() or time.monotonic() >= deadline, None, 'parent landing')
+
+        if error is not None:
+            return error
+
+        if self.parent_armed():
+            self.get_logger().warn('Parent still armed after land_timeout: landing the child anyway')
+
+        # After meeting, the child is right above the parent: step aside so it lands on the ground.
+        if self.ball is not None and self.child_land_offset > 0.0:
+            self.set_phase('CHILD_SIDESTEP')
+
+            x, y, z = self.position(CHILD)
+            self.fly(CHILD, [(x, y + self.child_side * self.child_land_offset, z)])
+
+            error = self.wait_until(goal_handle, lambda: self.route_done(CHILD), self.leg_timeout, 'child sidestep')
+
+            if error is not None:
+                return error
+
+        self.set_phase('LANDING_CHILD')
+        error = self.land_child(goal_handle)
+
+        if error is not None:
+            return error
+
+        deadline = time.monotonic() + self.land_timeout
+
+        return self.wait_until(goal_handle, lambda: self.child_state == 'disarmed' or time.monotonic() >= deadline, None, 'child landing')
+
+    # ------------------------------------------------------------------------------------
+    # DOCKING (disabled until docking works)
+    #
+    # The meeting already puts the parent low with the child just above it, which is where
+    # docking starts. To re-enable: uncomment this block, the docking topics in __init__,
+    # the DOCKING stages in execute_mission and the cancel in stop_mission, then land only
+    # the parent (carrying the child) instead of calling land_both().
+    # The old prepare_recovery() (TODO_PREPARE_RECOVERY on the parent's String topic) is
+    # replaced by meet(): the parent is now flown directly through PX4.
+    # ------------------------------------------------------------------------------------
+    #
+    # # Receive child docking states.
+    # def on_child_docking(self, msg):
+    #     self.docking_state = msg.data.strip().lower()
+    #
+    # # Begin the alignment and docking sequence.
+    # def dock_child(self, goal_handle):
+    #     self.docking_state = None
+    #
+    #     # Docking flies the child and ends with it disarmed: stop steering it here.
+    #     self.route[CHILD] = None
+    #     self.child_flying = False
+    #
+    #     # TODO (Gauri): Confirm docking command and result states.
+    #     # Manhattan arrival alone does not confirm physical docking.
+    #     self.send(self.docking_pub, 'TODO_START')
+    #
+    #     def docked():
+    #         if self.docking_state == 'todo_failed':
+    #             raise RuntimeError('docking failed')
+    #
+    #         return self.docking_state == 'todo_docked_and_disarmed'
+    #
+    #     return self.wait_until(goal_handle, docked, 120.0, 'docking')
+    #
+    # # Confirm docking and child disarming.
+    # def verify_landing(self, goal_handle):
+    #     # TODO (Gauri & firmware team): Verify physical docking and PX4 disarm.
+    #     if self.docking_state != 'todo_docked_and_disarmed':
+    #         return 'physical docking and disarm not confirmed'
+    #
+    #     return self.wait_until(goal_handle, lambda: self.child_state == 'disarmed', 20.0, 'landing confirmation')
 
     # Execute the complete parent-child mission.
     def execute_mission(self, goal_handle):
