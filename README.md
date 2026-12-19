@@ -1,4 +1,6 @@
 ## Repository layout
+
+```
 .
 ├── README.md
 ├── CALIB_README.md
@@ -15,7 +17,6 @@
     │   │       ├── hop_test_node.py     # child-only takeoff / out-and-back / land-on-platform test
     │   │       ├── vision_node.py       # ArUco + ball -> poses in a drone's local frame (one per camera)
     │   │       ├── ball.py              # ball detection: pink blob (colour) or round blob (grey)
-    │   │       ├── vision_node.py       # ArUco -> poses in a drone's local frame (one per camera)
     │   │       ├── slam_node.py         # child ground SLAM -> its position (SLAM_README.md)
     │   │       ├── ground_slam.py       # the SLAM itself (plain OpenCV, no ROS)
     │   │       ├── mosaic.py            # stitches SLAM keyframes into a top-down ground picture
@@ -26,7 +27,7 @@
     └── tools/
         ├── calibration/         # offline camera calibration scripts (not a ROS package)
         ├── platform_test.py     # webcam test of the platform-centre estimate (no ROS)
-        └── ball_test.py         # tune the pink colour filter on the real ball (no ROS)
+        ├── ball_test.py         # tune the pink colour filter on the real ball (no ROS)
         └── slam_sim.py          # simulated sortie to test the ground SLAM (no ROS)
 ```
 
