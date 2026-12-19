@@ -11,16 +11,6 @@ Parent: mimics MAVROS on the Jetson
        in:  /mavros/setpoint_position/local, /mavros/set_mode, /mavros/cmd/arming,
             /mavros/cmd/command (force disarm = kill: the parent falls)
        out: /mavros/state, /mavros/local_position/pose
-Air launch and landing on the parent: the child rides on the parent's platform (it moves with
-       the parent while resting on it), can take off from it in the air, and can land back on it.
-       The child's Up is a downward distance sensor: height above whatever is under it (the
-       parent's platform while it is over the parent, else the ground), and PX4 holds that
-       reading at the setpoint, so it jumps when the child slides off or onto the parent. While the child is
-       over the parent, its camera "sees" the platform tags: /gcs/vision/<child>/platform, like
-       child_vision. child_drift ([N, E] m, reached after 2 min of flight) shifts the child's
-       reported position away from the truth, as its optical flow does.
-       /mavros/extended_state carries PX4's landed state. parent_auto_disarm: false keeps the
-       parent armed after it lands (PX4's COM_DISARM_LAND off), to try the coordinator's e-stop.
 Ball:  a pink ball in the field. A drone "sees" it while it is inside that drone's camera
        footprint and publishes it on /gcs/vision/<drone>/ball, in the drone's own local
        frame (N, E, Up), like the vision node.

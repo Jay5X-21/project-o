@@ -1,13 +1,31 @@
 /* camera.c — XIAO ESP32-S3 Sense camera setup for low-blur JPEG streaming.
  *
- * The sensor encodes JPEG in hardware, so the ESP32 only moves bytes and the
- * CPU stays free for Wi-Fi. Three PSRAM frame buffers with GRAB_LATEST let the
- * sensor keep capturing while a frame is being sent; the sender always gets
- * the newest frame, so latency doesn't build up when the link slows.
+ * OV2640 and OV3660 modules encode JPEG in hardware, so the ESP32 only moves
+ * bytes and the CPU stays free for Wi-Fi. Three PSRAM frame buffers with
+ * GRAB_LATEST let the sensor keep capturing while a frame is being sent; the
+ * sender always gets the newest frame, so latency doesn't build up when the
+ * link slows.
+ *
+ * Some modules carry a GC0308 instead, which has no JPEG encoder. It sends
+ * raw YUV422 (or Y8 for grayscale), and an encoder task on core 1 turns the
+ * newest frame into JPEG with esp_new_jpeg, which uses the S3's SIMD
+ * instructions. Three output buffers sit between the encoder and the sender:
+ * one being sent, one ready, one being encoded. A newer frame replaces a
+ * ready one the sender hasn't taken yet, so here too the sender always gets
+ * the newest frame. Encoding, not the sensor, then sets the frame rate.
  */
 #include "camera.h"
 
+#include <stdio.h>
+
+#include "esp_heap_caps.h"
+#include "esp_jpeg_common.h"
+#include "esp_jpeg_enc.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "sensor.h"
 
 static const char *TAG = "camera";
@@ -79,7 +97,22 @@ static const char *TAG = "camera";
 #define WANT_HMIRROR 0
 #endif
 
-static sensor_t *s_sensor;
+static sensor_t   *s_sensor;
+static framesize_t s_frame_size = FRAME_SIZE;   /* what the sensor runs at (GC0308: VGA at most) */
+static bool        s_soft;                      /* the ESP32 encodes the JPEG */
+static volatile int s_quality = CONFIG_CAM_JPEG_QUALITY_START;
+
+static uint64_t fb_time_us(const camera_fb_t *fb)
+{
+    return (uint64_t)fb->timestamp.tv_sec * 1000000ULL + (uint64_t)fb->timestamp.tv_usec;
+}
+
+/* The OV2640 and OV3660 are tuned register by register below; anything else
+ * runs on the driver's defaults with its own auto exposure. */
+static bool is_ov(const sensor_t *s)
+{
+    return s->id.PID == OV2640_PID || s->id.PID == OV3660_PID;
+}
 
 static void set_gain_ceiling(sensor_t *s)
 {
@@ -163,6 +196,23 @@ static void tune_sensor(sensor_t *s)
 #endif
 }
 
+/* GC0308 and other sensors: orientation and the sensor's own auto exposure,
+ * gain and white balance. Only call setters the driver implements; its
+ * placeholders log "Unsupported". Grayscale needs nothing here: the sensor
+ * was started in Y8 mode. */
+static void tune_other_sensor(sensor_t *s)
+{
+    s->set_vflip(s, WANT_VFLIP);
+    s->set_hmirror(s, WANT_HMIRROR);
+    s->set_whitebal(s, 1);
+    s->set_exposure_ctrl(s, 1);
+    s->set_gain_ctrl(s, 1);
+#if defined(CONFIG_CAM_EXPOSURE_MOTION) || FLICKER_US
+    ESP_LOGW(TAG, "fixed exposure, anti-flicker and gain ceiling are only implemented "
+                  "for OV2640/OV3660: this sensor runs its own auto exposure");
+#endif
+}
+
 /* Shortest gap between consecutive frames = the sensor's frame period.
  * Also flushes frames captured before the settings above took effect. */
 static uint32_t measure_frame_period_us(int frames)
@@ -172,7 +222,7 @@ static uint32_t measure_frame_period_us(int frames)
     for (int i = 0; i < frames; i++) {
         camera_fb_t *fb = esp_camera_fb_get();
         if (!fb) continue;
-        const uint64_t t = (uint64_t)fb->timestamp.tv_sec * 1000000ULL + fb->timestamp.tv_usec;
+        const uint64_t t = fb_time_us(fb);
         esp_camera_fb_return(fb);
         if (last && t > last && (best == 0 || t - last < best)) best = (uint32_t)(t - last);
         last = t;
@@ -284,9 +334,163 @@ static void set_flicker(sensor_t *s, uint32_t period_us)
 }
 #endif
 
+/* ---- Software JPEG (sensors without an encoder) ------------------------ */
+
+#define SOFT_SLOTS 3
+
+typedef struct {
+    uint8_t *buf;
+    size_t   cap;
+    size_t   len;
+    uint64_t capture_us;
+    int      quality;
+} soft_slot_t;
+
+static soft_slot_t       s_slot[SOFT_SLOTS];
+static int               s_ready = -1;     /* newest encoded frame, not yet taken */
+static int               s_sending = -1;   /* frame the sender holds */
+static portMUX_TYPE      s_slot_lock = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_ready_sem;
+static jpeg_enc_handle_t s_enc;
+static volatile uint32_t s_encoded;
+
+/* The stream's quality scale is the OV sensors' (lower = better, 4-63).
+ * esp_new_jpeg takes libjpeg-style 1-100. Treat q as scaling the standard
+ * quantisation tables by 3q % and invert libjpeg's scaling curve: q 10 gives
+ * 85, q 12 gives 82, q 35 gives 47. */
+static uint8_t encoder_quality(int q)
+{
+    const int scale = 3 * q;
+    int Q = scale <= 100 ? (200 - scale) / 2 : 5000 / scale;
+    if (Q < 1)   Q = 1;
+    if (Q > 100) Q = 100;
+    return (uint8_t)Q;
+}
+
+static size_t raw_frame_bytes(void)
+{
+    return (size_t)camera_width() * camera_height() * (camera_is_grayscale() ? 1 : 2);
+}
+
+static jpeg_error_t encode(const camera_fb_t *fb, soft_slot_t *slot)
+{
+    if (fb->len < raw_frame_bytes()) return JPEG_ERR_NO_MORE_DATA;   /* short frame */
+    int out = 0;
+    const jpeg_error_t e = jpeg_enc_process(s_enc, fb->buf, (int)raw_frame_bytes(),
+                                            slot->buf, (int)slot->cap, &out);
+    if (e == JPEG_ERR_OK && out <= 0) return JPEG_ERR_FAIL;
+    slot->len = (size_t)out;
+    slot->capture_us = fb_time_us(fb);
+    return e;
+}
+
+#define TIMED_FRAMES 10   /* encodes timed at start-up for the log */
+
+static void encode_task(void *arg)
+{
+    int applied_q = s_quality;
+    uint32_t fails = 0;
+    int timed = 0;
+    int64_t best_us = 0;
+
+    for (;;) {
+        /* A free slot: at most two are taken (ready, sending), and only this
+         * task fills them, so the one picked stays free until published. */
+        int w = 0;
+        taskENTER_CRITICAL(&s_slot_lock);
+        while (w == s_ready || w == s_sending) w++;
+        taskEXIT_CRITICAL(&s_slot_lock);
+
+        camera_fb_t *fb = esp_camera_fb_get();
+        if (!fb) continue;
+
+        const int q = s_quality;
+        if (q != applied_q) {
+            jpeg_enc_set_quality(s_enc, encoder_quality(q));
+            applied_q = q;
+        }
+        const size_t in_len = fb->len;
+        const int64_t t0 = esp_timer_get_time();
+        const jpeg_error_t e = encode(fb, &s_slot[w]);
+        const int64_t dt = esp_timer_get_time() - t0;
+        esp_camera_fb_return(fb);
+        if (e != JPEG_ERR_OK) {
+            if ((fails++ % 100) == 0) {
+                ESP_LOGW(TAG, "JPEG encode failed (%d; frame %u bytes, expected %u), %u so far",
+                         e, (unsigned)in_len, (unsigned)raw_frame_bytes(), (unsigned)fails);
+            }
+            continue;
+        }
+        s_slot[w].quality = q;
+
+        /* Shows what the encoder can keep up with: it sets the frame rate. */
+        if (timed < TIMED_FRAMES) {
+            if (best_us == 0 || dt < best_us) best_us = dt;
+            if (++timed == TIMED_FRAMES) {
+                ESP_LOGI(TAG, "software JPEG (%s): %.1f ms per frame = %.1f fps max, %u KB at q %d",
+                         camera_is_grayscale() ? "grayscale" : "YUV 4:2:0",
+                         best_us / 1000.0, 1e6 / best_us,
+                         (unsigned)(s_slot[w].len / 1024), q);
+            }
+        }
+
+        taskENTER_CRITICAL(&s_slot_lock);
+        s_ready = w;          /* replaces a ready frame the sender didn't take */
+        s_encoded++;
+        taskEXIT_CRITICAL(&s_slot_lock);
+        xSemaphoreGive(s_ready_sem);
+
+        /* The sensor always has a newer frame, so this loop would never
+         * block: give core 1's idle task (and its watchdog) a tick. */
+        vTaskDelay(1);
+    }
+}
+
+static esp_err_t soft_jpeg_start(void)
+{
+    const bool gray = camera_is_grayscale();
+    jpeg_enc_config_t ec = DEFAULT_JPEG_ENC_CONFIG();
+    ec.width       = camera_width();
+    ec.height      = camera_height();
+    ec.src_type    = gray ? JPEG_PIXEL_FORMAT_GRAY : JPEG_PIXEL_FORMAT_YCbYCr;  /* GC0308: Y Cb Y Cr */
+    ec.subsampling = gray ? JPEG_SUBSAMPLE_GRAY : JPEG_SUBSAMPLE_420;
+    ec.quality     = encoder_quality(s_quality);
+    /* One core. The encoder's two-core mode (Huffman coding in a helper task
+     * on core 0) measured no faster on this board (74 ms per VGA frame
+     * either way), and an encode started from core 0 hung in that mode. */
+    ec.task_enable = false;
+
+    const jpeg_error_t e = jpeg_enc_open(&ec, &s_enc);
+    if (e != JPEG_ERR_OK) {
+        ESP_LOGE(TAG, "jpeg_enc_open failed: %d", e);
+        return ESP_FAIL;
+    }
+
+    /* One byte per pixel is far more than any JPEG of it at these qualities. */
+    for (int i = 0; i < SOFT_SLOTS; i++) {
+        s_slot[i].cap = (size_t)camera_width() * camera_height();
+        s_slot[i].buf = heap_caps_aligned_calloc(16, 1, s_slot[i].cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!s_slot[i].buf) {
+            ESP_LOGE(TAG, "no PSRAM for JPEG buffers");
+            return ESP_ERR_NO_MEM;
+        }
+    }
+    s_ready_sem = xSemaphoreCreateBinary();
+    if (!s_ready_sem) return ESP_ERR_NO_MEM;
+
+    /* Core 1, below the sender (priority 5): the sender runs whenever it has
+     * something to do, and the encoder takes the rest of the core. */
+    if (xTaskCreatePinnedToCore(encode_task, "jpeg_enc", 6144, NULL, 4, NULL, 1) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+/* ---- Start-up ----------------------------------------------------------- */
+
 esp_err_t camera_start(void)
 {
-    const camera_config_t cfg = {
+    camera_config_t cfg = {
         .pin_pwdn = PIN_PWDN, .pin_reset = PIN_RESET, .pin_xclk = PIN_XCLK,
         .pin_sccb_sda = PIN_SIOD, .pin_sccb_scl = PIN_SIOC,
         .pin_d7 = PIN_D7, .pin_d6 = PIN_D6, .pin_d5 = PIN_D5, .pin_d4 = PIN_D4,
@@ -310,6 +514,18 @@ esp_err_t camera_start(void)
     };
 
     esp_err_t err = esp_camera_init(&cfg);
+    if (err == ESP_ERR_NOT_SUPPORTED) {
+        /* No JPEG encoder on this sensor (the driver logged which one): take
+         * raw frames and encode them here. A failed init has cleaned up. */
+        ESP_LOGW(TAG, "no hardware JPEG: retrying with raw frames, encoded on the ESP32");
+        s_soft = true;
+        cfg.pixel_format = camera_is_grayscale() ? PIXFORMAT_GRAYSCALE : PIXFORMAT_YUV422;
+        /* Leave the driver's PSRAM DMA mode off. It saves the driver's copy
+         * of each frame, but at 12 MB/s of raw VGA it lost bytes: frames came
+         * out in shifted bands with green and purple seams. The copy path
+         * checks each frame's length and drops short ones. */
+        err = esp_camera_init(&cfg);
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_camera_init failed: %s", esp_err_to_name(err));
         return err;
@@ -317,12 +533,18 @@ esp_err_t camera_start(void)
 
     s_sensor = esp_camera_sensor_get();
     if (!s_sensor) return ESP_FAIL;
+    /* The driver lowers sizes the sensor can't do to its largest (GC0308: VGA). */
+    s_frame_size = s_sensor->status.framesize;
 
-    tune_sensor(s_sensor);
+    if (is_ov(s_sensor)) {
+        tune_sensor(s_sensor);
+    } else {
+        tune_other_sensor(s_sensor);
+    }
 
     const uint32_t period_us = measure_frame_period_us(8);
 #if FLICKER_US
-    set_flicker(s_sensor, period_us);
+    if (is_ov(s_sensor)) set_flicker(s_sensor, period_us);
 #endif
 
 #if defined(CONFIG_CAM_EXPOSURE_MOTION) && FLICKER_US
@@ -334,25 +556,77 @@ esp_err_t camera_start(void)
 #else
     const char *exposure = "daylight auto";
 #endif
-    ESP_LOGI(TAG, "%s %dx%d JPEG q=%d, xclk %d MHz, %.1f fps, %s exposure, gain ceiling %dx%s",
-             s_sensor->id.PID == OV3660_PID ? "OV3660" :
-             s_sensor->id.PID == OV2640_PID ? "OV2640" : "sensor",
-             camera_width(), camera_height(), CONFIG_CAM_JPEG_QUALITY_START,
-             CONFIG_CAM_XCLK_MHZ, period_us ? 1e6 / period_us : 0.0,
-             exposure, GAIN_CEILING_X, camera_is_grayscale() ? ", grayscale" : "");
+    if (!is_ov(s_sensor)) exposure = "sensor's auto";
+
+    char gain[24] = "";
+    if (is_ov(s_sensor)) snprintf(gain, sizeof(gain), ", gain ceiling %dx", GAIN_CEILING_X);
+    const camera_sensor_info_t *info = esp_camera_sensor_get_info(&s_sensor->id);
+    ESP_LOGI(TAG, "%s %dx%d %s JPEG q=%d, xclk %d MHz, sensor %.1f fps, %s exposure%s%s",
+             info ? info->name : "sensor",
+             camera_width(), camera_height(), s_soft ? "software" : "hardware",
+             CONFIG_CAM_JPEG_QUALITY_START, CONFIG_CAM_XCLK_MHZ,
+             period_us ? 1e6 / period_us : 0.0, exposure, gain,
+             camera_is_grayscale() ? ", grayscale" : "");
 
     /* Flush frames captured before the exposure change. */
     measure_frame_period_us(3);
+
+    if (s_soft) return soft_jpeg_start();
     return ESP_OK;
+}
+
+/* ---- Frames for the sender ---------------------------------------------- */
+
+bool camera_frame_get(camera_frame_t *f)
+{
+    if (!s_soft) {
+        camera_fb_t *fb = esp_camera_fb_get();
+        if (!fb) return false;
+        *f = (camera_frame_t){
+            .buf = fb->buf, .len = fb->len, .capture_us = fb_time_us(fb),
+            .quality = s_quality, .priv = fb,
+        };
+        return true;
+    }
+
+    if (xSemaphoreTake(s_ready_sem, pdMS_TO_TICKS(1000)) != pdTRUE) return false;
+    taskENTER_CRITICAL(&s_slot_lock);
+    const int r = s_ready;
+    s_ready = -1;
+    s_sending = r;
+    taskEXIT_CRITICAL(&s_slot_lock);
+    if (r < 0) return false;
+
+    const soft_slot_t *slot = &s_slot[r];
+    *f = (camera_frame_t){
+        .buf = slot->buf, .len = slot->len, .capture_us = slot->capture_us,
+        .quality = slot->quality, .priv = NULL,
+    };
+    return true;
+}
+
+void camera_frame_return(camera_frame_t *f)
+{
+    if (!s_soft) {
+        esp_camera_fb_return((camera_fb_t *)f->priv);
+        return;
+    }
+    taskENTER_CRITICAL(&s_slot_lock);
+    s_sending = -1;
+    taskEXIT_CRITICAL(&s_slot_lock);
 }
 
 void camera_set_quality(int quality)
 {
-    if (s_sensor) s_sensor->set_quality(s_sensor, quality);
+    s_quality = quality;   /* the encoder task picks it up before its next frame */
+    if (!s_soft && s_sensor) s_sensor->set_quality(s_sensor, quality);
 }
 
-int camera_width(void)  { return resolution[FRAME_SIZE].width; }
-int camera_height(void) { return resolution[FRAME_SIZE].height; }
+bool     camera_soft_jpeg(void)       { return s_soft; }
+uint32_t camera_frames_encoded(void)  { return s_encoded; }
+
+int camera_width(void)  { return resolution[s_frame_size].width; }
+int camera_height(void) { return resolution[s_frame_size].height; }
 
 bool camera_is_grayscale(void)
 {
