@@ -24,6 +24,7 @@ setup(
     entry_points={
         'console_scripts': [
             'child_teleop = opossum_teleop.child_teleop:main',
+            'child_keyboard = opossum_teleop.keyboard:main',
         ],
     },
 )
