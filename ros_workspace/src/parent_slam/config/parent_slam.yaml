@@ -1,0 +1,43 @@
+# parent_slam: the child's ground SLAM on the parent's downward RealSense, on the Jetson.
+# Floats keep their decimal point: ROS parameters are typed.
+parent_slam:
+  ros__parameters:
+    # Inputs, as `ros2 topic list` shows them on our Jetson: MAVROS under /mavros
+    # (`ros2 run mavros mavros_node`), the RealSense as /camera/camera with only the infrared
+    # streams on.
+    mavros_namespace: /mavros               # /mavros/local_position/pose, /mavros/state; '' = the root
+    image_topic: /camera/camera/infra1/image_rect_raw     # left infrared: global shutter, wide, rectified
+    camera_info_topic: /camera/camera/infra1/camera_info
+    compressed: false
+
+    # Camera mount. 0.0 = looking straight down, image top toward the nose; positive turns it
+    # clockwise seen from above. Offset: lens position in body FRD (m) from the flight controller.
+    camera_yaw_deg: 0.0
+    camera_offset: [0.0, 0.0, 0.0]
+    ground_height: 0.0          # Up of the ground in the local frame: 0.0 when PX4 starts on the ground
+    prior_timeout: 0.5          # s: an older MAVROS pose is not used
+
+    # One mosaic per flight: arming starts it, disarming saves it to a new file.
+    require_armed: true         # false: map all the time (carrying it by hand); disarms still split files
+    mosaic_dir: ~/opossum_mosaics
+    mosaic_resolution: 0.01     # metres per pixel (the RealSense sees ~6 mm per pixel from 3 m)
+    mosaic_max_px: 4000         # largest side: 40 m at 1 cm/px. Ground beyond it is dropped
+    mosaic_min_height: 0.5      # m: frames from lower (takeoff, landing) are not painted
+    autosave_period: 30.0       # s: rewrite this flight's files while flying (0.0 = only at disarm)
+
+    # Debug log per flight: <log_dir>/flight_<takeoff time>/ (see opossum_gcs/flight_log.py).
+    # About 3 MB per second of flight with images.
+    log_dir: ~/opossum_logs     # '' = no log
+    log_images: true            # every processed camera frame, lossless; false = text only
+    log_max_mb: 3000.0          # images stop at this size per flight (the text goes on)
+
+    # Live view (only sent while something subscribes): rqt_image_view /parent_slam/mosaic/compressed
+    topic_prefix: /parent_slam
+    frame_id: parent/local
+    mosaic_publish_period: 2.0
+    mosaic_publish_max_px: 1000
+    publish_debug_image: false  # /parent_slam/debug/compressed: features on the camera image
+
+    # Any SlamParams field of opossum_gcs/ground_slam.py can be set here. The defaults are the
+    # child's. On a Jetson Nano fewer features keep it near camera rate:
+    n_features: 800

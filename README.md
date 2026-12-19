@@ -1,23 +1,8 @@
-# Opossum
-
-A parent drone carries a child drone on a docking platform on its back. Both run
-PX4 with a companion computer and a downward camera:
-
-| | Companion | Camera |
-|---|---|---|
-| Parent (`drone_1`) | Jetson Nano | RealSense D435i |
-| Child (`drone_2`) | Raspberry Pi Zero 2 W | Raspberry Pi Camera v2 |
-
-The platform has four 1.2 in ArUco markers (DICT_4X4_50) in a plus pattern around a
-servo latch. The ground station (GCS) runs all vision and mission logic. The drones only
-execute setpoints and stream telemetry and images.
-
 ## Repository layout
-
-```text
 .
 ├── README.md
 ├── CALIB_README.md
+├── SLAM_README.md               # child ground SLAM: position from its camera, PX4 feed
 ├── ESP32_SETUP.md
 ├── child/firmware/              # ESP32 micro-ROS firmware (reference implementation of the drone API)
 └── ros_workspace/               # one colcon workspace
@@ -28,45 +13,22 @@ execute setpoints and stream telemetry and images.
     │   │   └── opossum_gcs/
     │   │       ├── mission_node.py      # parent/child state machine
     │   │       ├── hop_test_node.py     # child-only takeoff / out-and-back / land-on-platform test
+    │   │       ├── vision_node.py       # ArUco + ball -> poses in a drone's local frame (one per camera)
+    │   │       ├── ball.py              # ball detection: pink blob (colour) or round blob (grey)
     │   │       ├── vision_node.py       # ArUco -> poses in a drone's local frame (one per camera)
+    │   │       ├── slam_node.py         # child ground SLAM -> its position (SLAM_README.md)
+    │   │       ├── ground_slam.py       # the SLAM itself (plain OpenCV, no ROS)
+    │   │       ├── mosaic.py            # stitches SLAM keyframes into a top-down ground picture
     │   │       ├── drone.py             # DroneLink (drone API client) + Manhattan routing
     │   │       ├── aruco.py             # detection, single-marker and platform PnP
     │   │       └── geometry.py          # camera/body/local frame math
     │   └── lab6_capture/        # ROS node that captures calibration images
     └── tools/
         ├── calibration/         # offline camera calibration scripts (not a ROS package)
-        └── platform_test.py     # webcam test of the platform-centre estimate (no ROS)
+        ├── platform_test.py     # webcam test of the platform-centre estimate (no ROS)
+        └── ball_test.py         # tune the pink colour filter on the real ball (no ROS)
+        └── slam_sim.py          # simulated sortie to test the ground SLAM (no ROS)
 ```
-
-## Running the GCS
-
-```bash
-cd ros_workspace
-colcon build --symlink-install
-source install/setup.bash
-ros2 launch opossum_gcs gcs.launch.py
-
-# when both drones report telemetry:
-ros2 topic pub --once /gcs/mission/start std_msgs/msg/Empty
-# at any time, land every flying drone where it is:
-ros2 topic pub --once /gcs/mission/abort std_msgs/msg/Empty
-# follow along:
-ros2 topic echo /gcs/mission/state
-```
-
-### Child hop test
-
-With the parent sitting on the ground and the child on the platform (latch open; this test
-never touches it), the child takes off and climbs to `height` above the platform. It then flies
-Manhattan legs out by `hop_offset` (default 1 m in x and 1 m in y) and back, and lands with the
-same tag-guided landing as the full mission, with no PX4 land mode:
-
-```bash
-ros2 launch opossum_gcs hop_test.launch.py            # height:=0.5 for a lower hop
-ros2 topic pub --once /gcs/mission/start std_msgs/msg/Empty
-```
-
-The child's annotated camera feed is on `/gcs/vision/drone_2/debug` (view it with `rqt_image_view`).
 
 ## Mission
 
@@ -121,8 +83,8 @@ absolute today).
   from the latch. The task marker is id 10.
 * Cameras point straight down with the top of the image toward the nose. If yours are
   mounted differently, set `camera_yaw_deg` and `camera_offset`.
-* Over Wi-Fi, stream images compressed. The vision node reads `CompressedImage` by
-  default (`compressed: false` for raw `Image`).
+* The vision nodes read raw `Image` (`image_raw`). If Wi-Fi can't keep up with the parent's
+  RealSense, use its `/compressed` topic with `compressed: true`.
 
 ## What each companion computer must provide
 
@@ -137,7 +99,7 @@ has to bridge them to PX4 and add the camera topics.
 | GCS → drone | `/gcs/<d>/control` | `geometry_msgs/PoseStamped`, setpoint N, E, Up + yaw |
 | GCS → parent | `/gcs/drone_1/latch` | `std_msgs/Bool`, `true` = servo locked (republished at 10 Hz) |
 | drone → GCS | `/<d>/state`, `/<d>/position`, `/<d>/attitude` | see tables below |
-| drone → GCS | `/<d>/camera/.../compressed` + `camera_info` | `sensor_msgs/CompressedImage`, `CameraInfo` (topic names in `gcs.yaml`) |
+| drone → GCS | `/<d>/camera/.../image_raw` + `camera_info` | `sensor_msgs/Image` (or `CompressedImage`), `CameraInfo` (topic names in `gcs.yaml`) |
 
 The GCS publishes to these GCS-side topics:
 
@@ -145,6 +107,7 @@ The GCS publishes to these GCS-side topics:
 |---|---|---|
 | `/gcs/vision/<d>/platform` | `PoseStamped` | platform centre in `<d>`'s local frame, yaw = platform forward |
 | `/gcs/vision/<d>/target` | `PoseStamped` | task marker centre in `<d>`'s local frame |
+| `/gcs/vision/<d>/ball` | `PoseStamped` | ball centre in `<d>`'s local frame (what the coordinator searches for) |
 | `/gcs/vision/<d>/debug` | `Image` | annotated camera frame |
 | `/gcs/mission/state` | `String` | mission state |
 

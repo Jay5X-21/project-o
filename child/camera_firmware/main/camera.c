@@ -136,6 +136,21 @@ static void set_gain_ceiling(sensor_t *s)
     }
 }
 
+#if !FLICKER_US
+/* Daylight has no light flicker, so turn the sensor's banding filter off.
+ * With it on (the driver's default on both sensors), auto exposure works in
+ * whole flicker steps (8.3 ms at 60 Hz) and can't get short enough for
+ * direct sun, which needs well under 1 ms: the image washes out. */
+static void banding_filter_off(sensor_t *s)
+{
+    if (s->id.PID == OV3660_PID) {
+        s->set_reg(s, 0x3A00, 0x20, 0);   /* AEC CTRL00 bit 5: band function */
+    } else if (s->id.PID == OV2640_PID) {
+        s->set_reg(s, 0x113, 0x20, 0);    /* COM8 (sensor bank) bit 5: banding filter */
+    }
+}
+#endif
+
 static void tune_sensor(sensor_t *s)
 {
     const bool ov3660 = (s->id.PID == OV3660_PID);
@@ -175,6 +190,10 @@ static void tune_sensor(sensor_t *s)
 #endif
     s->set_gain_ctrl(s, 1);
     set_gain_ceiling(s);
+
+#if !FLICKER_US
+    banding_filter_off(s);
+#endif
 }
 
 /* GC0308 and other sensors: orientation and the sensor's own auto exposure,
@@ -532,8 +551,10 @@ esp_err_t camera_start(void)
     const char *exposure = "whole-flicker-cycle";
 #elif defined(CONFIG_CAM_EXPOSURE_MOTION)
     const char *exposure = "fixed short";
-#else
+#elif FLICKER_US
     const char *exposure = "auto";
+#else
+    const char *exposure = "daylight auto";
 #endif
     if (!is_ov(s_sensor)) exposure = "sensor's auto";
 

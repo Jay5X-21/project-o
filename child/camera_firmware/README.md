@@ -72,8 +72,13 @@ The first number is frames sent; the second is the sensor's rate (with a GC0308,
 
 ## Tuning
 
-- **Light flicker:** set *Light flicker* to your mains frequency: 60 Hz in the
-  Americas, 50 Hz in Europe and most of Asia. Choose *None* only for daylight
+- **Outdoors / sunlight:** set *Exposure mode* to *Auto* and *Light flicker* to
+  *None*. The default (Fixed, 60 Hz) holds exposure at ~33 ms, which washes out in
+  sun even at the lowest gain. With *None* the firmware also turns the sensor's
+  flicker filter off, so auto exposure can drop well under 1 ms, with no blur.
+  Switch back to a mains frequency for flying under room lights.
+- **Light flicker:** indoors, set *Light flicker* to your mains frequency: 60 Hz in
+  the Americas, 50 Hz in Europe and most of Asia. Choose *None* only for daylight
   flying; that unlocks a shorter fixed *Exposure time*.
 - **Less motion blur:** lower *Flicker cycles per exposure* (2 = 16.7 ms, 1 = 8.3 ms).
   The image gets noisier, and any leftover banding is easier to see.

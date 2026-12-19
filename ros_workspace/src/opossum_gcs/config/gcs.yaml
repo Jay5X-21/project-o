@@ -46,14 +46,21 @@ mission:
     lost_timeout: 3.0           # stale this long while high = lost
     height_jump_reset: 0.08     # rangefinder crossing the platform edge: snap, don't blend
 
-# Ball-search coordinator (ros2 launch opossum_gcs coordinator.launch.py). It has no defaults
-# in code: every parameter below must be here, or the node stops and names the missing one.
+# Dual-drone grid search (ros2 launch opossum_gcs coordinator.launch.py, on the parent's Jetson).
+# The parent takes off carrying the child and hovers; the child launches off it; both sweep their
+# half of the field; the parent lands over the start and is e-stopped; the child lands on it.
+# It has no defaults in code: every parameter below must be here, or the node stops and names
+# the missing one (only the dock_* overrides are optional).
 coordinator:
   ros__parameters:
     # Drones
     child_id: 1                       # DRONE_ID in the child firmware
     parent_name: drone_2              # the parent's name on the vision topics
-    parent_mavros: /mavros            # /<namespace>/mavros if MAVROS runs in a namespace
+    parent_mavros: /mavros            # /mavros/state, /mavros/local_position/pose on our Jetson; '' = the root
+
+    # map: a confirmed ball is only marked, both sweeps run to the end.
+    # search: the first confirmed ball ends both sweeps (then the same return and landing).
+    mission_mode: map
 
     # Search field in the mission frame (m): [forward_min, forward_max, right_min, right_max].
     # 40 x 40 ft straight ahead of the drones, centred on them.
@@ -62,31 +69,51 @@ coordinator:
     field_heading_deg: .nan
     # The same direction in the child's PX4 frame. .nan: same as the parent (both PX4s share North).
     child_field_heading_deg: .nan
-    child_side: left                  # half the child searches; the parent takes the other
+    child_side: left                  # half the child sweeps; the parent takes the other
     lane_spacing: 1.5                 # keep at or below the narrower camera's ground footprint
     lane_gap: 3.0                     # distance between the two innermost lanes
-    min_separation: 2.0               # closer than this while searching: land both
+    min_separation: 2.0               # closer than this while both are out sweeping: abort
 
-    # Heights in m above each drone's start point. Keep the child above the parent.
-    child_search_height: 2.0
-    parent_search_height: 1.5
-    parent_meet_height: 0.75
-    child_meet_gap: 0.5               # child hovers this far above the parent
-    meet_standoff: 1.5                # meet this far short of the ball, toward the start
-    meet_hold_time: 5.0               # hover together this long (docking goes here later)
-    child_land_offset: 1.0            # child steps aside this far before landing; 0.0 = lands on the parent
+    # Heights in m. Parent: above its start. Child: its distance-sensor reading, i.e. above whatever
+    # is under it (~0 on the platform, in the air too; the ground once it slides off the parent).
+    parent_launch_height: 1.5         # the parent hovers here, over its start, while the child launches
+    child_launch_clearance: 1.5       # child climbs this far above the platform (= the firmware's own
+                                      #   takeoff climb, MISSION_TAKEOFF_ALT_M, so no up-down)
+    child_search_height: 2.5          # camera sees ~4.2 x 3.2 m from here: lanes overlap for the SLAM
+    parent_search_height: 3.0         # as the parent-only test (parent_slam grid_flight)
+    child_wait_offset: 3.0            # m: the child waits this far to its side of the start while
+                                      #   the parent returns and lands (>= min_separation)
     platform_height: 0.2              # child's start (the parent's platform) above the ground; only for RViz
 
     # Flight
     rate: 10.0                        # Hz, setpoint stream to both drones
-    lookahead: 1.0                    # max setpoint distance ahead of a drone: about 1 m/s
+    lookahead: 0.6                    # max setpoint distance ahead of a drone: about 0.6 m/s
     waypoint_tolerance: 0.3
     child_takeoff_time: 7.0           # firmware arms and climbs on its own for ~6.5 s
     leg_timeout: 60.0
-    search_timeout: 300.0
+    search_timeout: 300.0             # both sweeps take ~2 min at 0.6 m/s
     land_timeout: 30.0
 
-    # Ball detection from vision_node. target (ArUco marker 10) is handy for testing without the ball.
+    # Parent e-stop before the child lands on it
+    parent_disarm_wait: 5.0           # s after touchdown: still armed then = force disarm (PX4 normally
+                                      #   disarms itself ~2 s after landing, COM_DISARM_LAND)
+    estop_settle: 2.0                 # s the parent must stay disarmed before the child comes down
+    ground_tolerance: 0.3             # m above its start = down, if MAVROS has no /extended_state
+
+    # Child landing on the parent (needs child_vision: /gcs/vision/drone_1/platform)
+    dock_approach_height: 1.0         # m above the platform: look for the tags from here (the 49.5 mm
+                                      #   ones are ~18 px across at 1 m)
+    dock_find_time: 5.0               # s to wait for a platform fix before searching for it
+    dock_search_step: 0.5             # m between the search squares (the camera sees +-0.48 m at 1 m)
+    dock_search_radius: 1.5           # m: how far the child's position may have drifted
+    dock_search_lookahead: 0.3        # m: slow (~0.3 m/s) while searching, so the tags are sharp
+    # The landing itself is opossum_teleop/docking.py (child_teleop's Y). Any DockParams field
+    # can be set as dock_<field>; the others keep the flown defaults.
+    dock_search_height: 0.8           # m above docked: wait here when the fix is lost (default 0.4,
+                                      #   for the 1.2 in tags alone)
+    dock_timeout: 60.0                # s for the whole landing, then land at the wait point instead
+
+    # Ball detection from vision_node (optional: without it the mission just maps).
     ball_topic: ball
     confirm_detections: 3             # detections within confirm_window before it counts
     confirm_window: 2.0
@@ -128,7 +155,7 @@ parent_vision:
     ball_min_saturation: 80           # 0-255; raise if skin / wood shows up as pink
     ball_min_value: 60                # 0-255 brightness; lower for shade
     ball_min_area: 30.0               # pink pixels before a blob counts
-    ball_diameter: 0.19               # our purple ball is a size 3 (size 4: 0.205, size 5: 0.22)
+    ball_diameter: 0.22               # size 5 soccer ball (size 4: 0.205, size 3: 0.19)
     ball_max_range: 8.0
     publish_debug_image: false
 
@@ -186,6 +213,51 @@ child_vision:
     ball_max_range: 8.0
     publish_debug_image: true
 
+# Child ball test (ros2 launch opossum_gcs child_ball_test.launch.py [fly:=true]).
+# Watch mode never commands the drone. Fly mode, once started with
+#   ros2 topic pub --once /gcs/child_ball_test/start std_msgs/msg/Empty
+# takes off where the child sits, sweeps search_box, hovers over the ball, sidesteps, E-LANDs.
+child_ball_test:
+  ros__parameters:
+    drone: drone_1
+    fly: false
+    rate: 10.0
+    search_height: 1.5                # m; the firmware climbs to 1.5 m on its own first
+    search_box: [0.5, 3.0, -1.0, 1.0] # forward min/max, right min/max of the takeoff spot, along its heading
+    lane_spacing: 1.0                 # under the camera footprint (~1.9 m across at 1.5 m)
+    lookahead: 0.5                    # m: setpoint at most this far ahead, ~0.5 m/s
+    waypoint_tolerance: 0.2
+    takeoff_time: 7.0                 # firmware climb before it follows setpoints
+    hover_height: 1.5                 # over the ball (its rangefinder reads the ball top there)
+    hover_time: 10.0
+    land_offset: 1.0                  # land this far from the ball, toward the takeoff spot
+    confirm_detections: 3             # detections within confirm_window before the ball counts
+    confirm_window: 2.0
+    ball_margin: 1.0                  # ignore balls more than this outside search_box
+    telemetry_timeout: 1.0            # E-LAND if position goes quiet this long
+    leg_timeout: 30.0
+    search_timeout: 180.0
+
+# Grid search for mapping (ros2 launch opossum_gcs grid_search.launch.py). Nothing flies until
+#   ros2 topic pub --once /gcs/grid_search/start std_msgs/msg/Empty
+# then: take off where the child sits, lawnmower over `box` ahead and right of it, E-LAND at land_spot.
+grid_search:
+  ros__parameters:
+    drone: drone_1
+    rate: 10.0
+    height: 2.5                       # m, PX4 local Up (the firmware climbs to 1.5 m first)
+    box: [20.0, 20.0]                 # m: forward, right of the start (north_up: north, east)
+    north_up: false                   # true: the box is north / east of the start, not along its heading
+    lane_spacing: 2.0                 # camera sees ~4.3 x 3.2 m at 2.5 m: lanes overlap >= 1.2 m for the SLAM
+    speed: 0.5                        # m/s along the route: 20 x 20 m is ~9 min. 0.8 m/s: ~6 min
+    lookahead: 1.0                    # m: the setpoint waits if the child falls this far behind
+    waypoint_tolerance: 0.3
+    land_spot: [1.0, 1.0]             # m forward, right of the start: E-LAND here, clear of the parent
+    takeoff_time: 7.0                 # firmware climb before it follows setpoints
+    telemetry_timeout: 1.0            # E-LAND if position goes quiet this long
+    max_time: 840.0                   # s from start: E-LAND (the firmware lands itself at 15 min);
+                                      # a plan longer than this is refused
+
 # RViz view of the child (ros2 launch opossum_rviz rviz.launch.py). Drawn in "map",
 # South-East-Up like reciever/drone_pose_visualizer.
 viz:
@@ -199,3 +271,43 @@ viz:
     parent_name: drone_2
     parent_size: 0.45                 # parent motor to motor, diagonal
     camera_half_fov_deg: 30.0         # camera footprint drawn under each drone: radius = height * tan(this)
+# Ground SLAM on the child's camera: position from ground features, with the
+# parent's platform tags as the only fixed reference (SLAM_README.md).
+# Any field of SlamParams in ground_slam.py can also be set here.
+child_slam:
+  ros__parameters:
+    drone: drone_1
+    image_topic: /drone_1/camera/image_raw/compressed
+    camera_info_topic: /drone_1/camera/camera_info
+    compressed: true
+    calibration_file: childcalib.json
+    camera_yaw_deg: 270.0       # same as child_vision
+    camera_offset: [0.0, 0.0335788, 0.0]
+    dictionary: DICT_4X4_50
+    use_tags: true
+    parent_state_topic: /mavros/state  # parent's MAVROS state: tags only while it is disarmed
+                                #   (the child launches off it in the air). '' = always
+    platform_marker_ids: [2, 4, 3, 6]   # same as child_vision
+    platform_marker_size: 0.02794
+    platform_marker_offset: 0.043488
+    platform_marker_rotations_deg: [0.0, 0.0, 0.0, 0.0]
+    platform_height: 0.15       # MEASURE: platform top above the ground, parent landed
+    platform_half_size: 0.08    # half the width of the platform top
+    parent_radius: 0.35         # the parent's body around the platform: no ground landmarks inside
+    publish_debug_image: true
+    forward_to_px4: false       # true: send the pose to the child's firmware for EKF2 (SLAM_README.md)
+    px4_rate_hz: 20.0
+    # One map, mosaic and debug log per flight, as parent_slam (SLAM_README.md, "Per-flight files").
+    require_armed: true         # false: map all the time (bench, no firmware): new files at each flight end
+    flying_states: [armed, mission, returning_home, landing]   # /drone_1/state values that are a flight
+    mosaic_dir: ~/opossum_mosaics/drone_1   # mosaic_<time>.png, _track.jpg, .json per flight
+    mosaic_min_height: 0.3      # paint only keyframes from at least this high
+    autosave_period: 30.0       # s: rewrite this flight's mosaic while flying (0 = only at the end)
+    publish_mosaic: true        # /gcs/vision/drone_1/slam/mosaic: the ground stitched from keyframes
+    mosaic_publish_period: 1.0
+    mosaic_resolution: 0.005    # metres per pixel
+    mosaic_max_px: 6000         # largest side (30 m at 5 mm/px: a 20 m grid_search + footprint)
+    mosaic_publish_max_px: 1500 # the published image is shrunk to fit; the saved file is not
+    log_dir: ~/opossum_logs/drone_1   # debug log per flight ('' = off)
+    log_images: true            # every frame, as the camera's own JPEG bytes (no re-encoding)
+    log_max_mb: 3000.0          # images stop (records go on) when a flight's log reaches this

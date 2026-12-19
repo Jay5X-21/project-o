@@ -1,59 +1,7 @@
-"""
-Project Opossum: high-level mission coordinator for the parent and child UAVs.
-
-Ball search mission
--------------------
-The parent sits on the ground with the child on its landing platform. A pink soccer ball
-is somewhere in the 40 x 40 ft area in front of them.
-
-1. The child takes off, flies out sideways to its side of the field and starts searching.
-2. The parent takes off, flies out to the other side and starts searching.
-3. Each drone sweeps its half in lanes running forward and back, stepping in toward the
-   middle. The two innermost lanes stay lane_gap apart, so a search that finds nothing
-   ends with the drones still well apart.
-4. When either camera confirms the ball, both drones stop. The parent comes down to
-   parent_meet_height and flies low to a point just short of the ball. The child then
-   flies over at its search height and descends to child_meet_gap above the parent.
-5. Docking does not work yet, so the parent lands (PX4 land mode), then the child steps
-   aside and lands (firmware ELAND). The docking code is kept below, commented out.
-
-If the ball is not found, the parent lands where it is, then the child. Any failure
-(telemetry lost, drones closer than min_separation while searching, a drone leaving its
-flight mode, cancellation) also lands the parent first, then the child. The child flies
-higher than the parent the whole time, so landing the parent first never brings it down
-onto the child.
-
-Interfaces
-----------
-Child:  ESP32 firmware (child/firmware/main/main.c): /gcs/drone_<id>/command and /control,
-        /drone_<id>/state, /position (N, E, Up) and /attitude.
-Parent: PX4 through MAVROS on its Jetson: /mavros/state, /mavros/local_position/pose,
-        /mavros/setpoint_position/local, /mavros/set_mode and /mavros/cmd/arming.
-        MAVROS topics are ENU (x East, y North); they are converted here.
-Ball:   geometry_msgs/PoseStamped with the ball's position in the seeing drone's own local
-        frame (N, E, Up), on /gcs/vision/<drone>/<ball_topic>.
-
-Frames
-------
-Routes are planned in a mission frame: origin where the drones start, x forward into the
-field (the parent's heading at start), y to the right, z up from each drone's start
-height. Each drone's mission frame is mapped into its own PX4 local frame. This assumes
-both PX4s share North; set child_field_heading_deg if the child's frame does not.
-
-Do not run manhattan_controller or opossum_mission at the same time: they also send
-setpoints to the child.
-
-For RViz, the whole mission (plan, routes, both drones, ball, meeting point) is published
-as JSON on /coordinator/mission; viz_node draws it. Try it without hardware with
-    ros2 launch opossum_rviz sim.launch.py
-
-Start the mission:
-    ros2 action send_goal /coordinator/mission opossum_interfaces/action/Mission "{child_id: 1}" --feedback
-"""
-
 import json
 import math
 import time
+from dataclasses import fields
 from threading import Lock # Lock prevents two threads from reserving the mission at the same time.
 import rclpy # The Python library for ROS 2.
 
@@ -70,11 +18,14 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger # ROS service with an empty request and a success/message response.
 
 # MAVROS interfaces for the parent.
-from mavros_msgs.msg import State
-from mavros_msgs.srv import CommandBool, SetMode
+from mavros_msgs.msg import ExtendedState, State
+from mavros_msgs.srv import CommandBool, CommandLong, SetMode
 
 # Mission is our custom ROS action defined in Mission.action.
 from opossum_interfaces.action import Mission
+
+# The tag-guided platform landing flown with child_teleop (plain math, no ROS).
+from opossum_teleop.docking import DockParams, Docking
 
 # Frame math, route planning and command helpers (shared with the simulator).
 from opossum_gcs.drone_utils import *
@@ -90,6 +41,9 @@ CONTROL_TIMEOUT = 0.5
 
 # Ball detections further than this outside the search area are ignored.
 BALL_MARGIN = 1.0
+
+# Docking loop period (s).
+DOCK_PERIOD = 0.1
 
 
 class Coordinator(Node):
@@ -128,16 +82,18 @@ class Coordinator(Node):
         else:
             raise ValueError("child_side must be 'left' or 'right'")
 
+        self.mission_mode = p('mission_mode')
+        if self.mission_mode not in ('map', 'search'):
+            raise ValueError("mission_mode must be 'map' or 'search'")
+
         self.lane_spacing = p('lane_spacing')
         self.lane_gap = p('lane_gap')
         self.min_separation = p('min_separation')
         self.child_search_height = p('child_search_height')
         self.parent_search_height = p('parent_search_height')
-        self.parent_meet_height = p('parent_meet_height')
-        self.child_meet_gap = p('child_meet_gap')
-        self.meet_standoff = p('meet_standoff')
-        self.meet_hold_time = p('meet_hold_time')
-        self.child_land_offset = p('child_land_offset')
+        self.parent_launch_height = p('parent_launch_height')
+        self.child_launch_clearance = p('child_launch_clearance')
+        self.child_wait_offset = p('child_wait_offset')
         self.platform_height = p('platform_height')
         self.lookahead = p('lookahead')
         self.tolerance = p('waypoint_tolerance')
@@ -148,11 +104,34 @@ class Coordinator(Node):
         self.confirm_detections = p('confirm_detections')
         self.confirm_window = p('confirm_window')
 
+        # Parent e-stop before the child lands on it.
+        self.parent_disarm_wait = p('parent_disarm_wait')
+        self.estop_settle = p('estop_settle')
+        self.ground_tolerance = p('ground_tolerance')
+
+        # Child landing on the parent.
+        self.dock_approach_height = p('dock_approach_height')
+        self.dock_find_time = p('dock_find_time')
+        self.dock_search_step = p('dock_search_step')
+        self.dock_search_radius = p('dock_search_radius')
+        self.dock_search_lookahead = p('dock_search_lookahead')
+
+        if self.child_wait_offset < self.min_separation:
+            raise ValueError('child_wait_offset must be at least min_separation: the child waits there while the parent lands')
+
+        # The docking itself: any DockParams field as dock_<field>; the rest keep the flown defaults.
+        self.dock_params = DockParams(**{
+            f.name: self.get_parameter('dock_' + f.name).value if self.has_parameter('dock_' + f.name)
+            else getattr(DockParams, f.name)
+            for f in fields(DockParams)})
+
         # Parent telemetry from MAVROS, stored as North, East, Up.
         self.parent_local = None
         self.parent_heading = float('nan')   # radians clockwise from North
         self.parent_seen = 0.0
         self.parent_state = None             # latest mavros_msgs/State
+        self.parent_landed_state = None      # mavros_msgs/ExtendedState.landed_state
+        self.parent_landed_seen = 0.0
 
         # Child telemetry from its firmware.
         self.child_state = None
@@ -161,6 +140,10 @@ class Coordinator(Node):
         self.child_position_seen = 0.0
         self.child_yaw = 0.0
         self.child_attitude_seen = 0.0
+
+        # Platform centre from child_vision, in the child's local frame (North, East).
+        self.platform = None
+        self.platform_seen = 0.0
 
         self.reset_mission()
 
@@ -173,14 +156,17 @@ class Coordinator(Node):
         self.create_subscription(String, f'/{child}/state', self.on_child_state, 10, callback_group=self.group)
         self.create_subscription(Vector3, f'/{child}/position', self.on_child_position, qos_profile_sensor_data, callback_group=self.group)
         self.create_subscription(Vector3, f'/{child}/attitude', self.on_child_attitude, qos_profile_sensor_data, callback_group=self.group)
+        self.create_subscription(PoseStamped, f'/gcs/vision/{child}/platform', self.on_platform, 10, callback_group=self.group)
 
         # Parent PX4, through MAVROS on its Jetson.
         mavros = p('parent_mavros').rstrip('/')
         self.parent_setpoint_pub = self.create_publisher(PoseStamped, f'{mavros}/setpoint_position/local', 10)
         self.create_subscription(PoseStamped, f'{mavros}/local_position/pose', self.on_parent_pose, qos_profile_sensor_data, callback_group=self.group)
         self.create_subscription(State, f'{mavros}/state', self.on_parent_state, qos_profile_sensor_data, callback_group=self.group)
+        self.create_subscription(ExtendedState, f'{mavros}/extended_state', self.on_parent_extended_state, qos_profile_sensor_data, callback_group=self.group)
         self.set_mode_client = self.create_client(SetMode, f'{mavros}/set_mode', callback_group=self.group)
         self.arming_client = self.create_client(CommandBool, f'{mavros}/cmd/arming', callback_group=self.group)
+        self.command_client = self.create_client(CommandLong, f'{mavros}/cmd/command', callback_group=self.group)
 
         # Ball detections from either camera.
         ball = p('ball_topic')
@@ -203,9 +189,10 @@ class Coordinator(Node):
         self.create_timer(0.5, self.publish_phase, callback_group=self.group)
         self.create_timer(0.1, self.publish_mission, callback_group=self.group)
 
-        self.get_logger().info('Project Opossum coordinator initialized')
+        self.get_logger().info(
+            f'Project Opossum coordinator initialized: {self.mission_mode} mode, parent MAVROS at '
+            f'{mavros or "/"}, child drone_{self.child_id}')
 
-    # Clear everything a previous mission left behind.
     # A parameter from gcs.yaml. Missing: stop with a message saying where it belongs.
     def param(self, name):
         if not self.has_parameter(name):
@@ -215,21 +202,28 @@ class Coordinator(Node):
 
         return self.get_parameter(name).value
 
+    # Clear everything a previous mission left behind.
     def reset_mission(self):
         self.frame = {PARENT: None, CHILD: None}     # MissionFrame per drone
         self.plan = {PARENT: None, CHILD: None}      # (outbound, sweep) waypoints per drone
         self.route = {PARENT: None, CHILD: None}     # waypoints a drone is flying now; None = not steering it
         self.setpoint = {PARENT: None, CHILD: None}  # last setpoint sent, mission frame
         self.yaw = {PARENT: 0.0, CHILD: 0.0}         # heading held in flight, radians in each local frame
+        self.lead = {PARENT: self.lookahead, CHILD: self.lookahead}   # max setpoint distance ahead
         self.searching = {PARENT: False, CHILD: False}
         self.hits = {PARENT: [], CHILD: []}          # recent detection times per drone
         self.ball = None                              # (forward, right) in the mission frame once confirmed
         self.finder = None
-        self.meet_point = None                        # (forward, right) where the drones meet
+        self.meet_point = None                        # (forward, right) where the child lands on the parent
         self.parent_offboard = False                  # stream offboard setpoints to the parent
         self.parent_flying = False
         self.child_flying = False
+        self.child_direct = False                     # docking sets the child's setpoint itself
         self.check_separation = False
+        self.child_launch_z = None                    # child's z when it armed on the hovering parent
+        self.parent_estopped = False                  # parent down and disarmed: it must stay so
+        self.child_cut = False                        # motors cut on purpose, on the platform
+        self.landing = None                           # how the child came down: 'docked' or 'aside'
 
     # Receive parent telemetry. MAVROS is ENU: x East, y North, yaw counter-clockwise from East.
     def on_parent_pose(self, msg):
@@ -241,6 +235,10 @@ class Coordinator(Node):
 
     def on_parent_state(self, msg):
         self.parent_state = msg
+
+    def on_parent_extended_state(self, msg):
+        self.parent_landed_state = msg.landed_state
+        self.parent_landed_seen = time.monotonic()
 
     # Receive child telemetry.
     def on_child_state(self, msg):
@@ -254,6 +252,13 @@ class Coordinator(Node):
     def on_child_attitude(self, msg):
         self.child_yaw = msg.z
         self.child_attitude_seen = time.monotonic()
+
+    def on_platform(self, msg):
+        point = (msg.pose.position.x, msg.pose.position.y)
+
+        if all(math.isfinite(v) for v in point):
+            self.platform = point
+            self.platform_seen = time.monotonic()
 
     # Receive ball detections.
     def on_child_ball(self, msg):
@@ -275,7 +280,7 @@ class Coordinator(Node):
         x, y, _ = self.frame[drone].to_mission(point)
         x_min, x_max, y_min, y_max = self.search_area
 
-        # Something pink outside the field is not our ball.
+        # Something ball-coloured outside the field is not our ball.
         if not (x_min - BALL_MARGIN <= x <= x_max + BALL_MARGIN and y_min - BALL_MARGIN <= y <= y_max + BALL_MARGIN):
             return
 
@@ -288,7 +293,12 @@ class Coordinator(Node):
         self.ball = (x, y)
         self.finder = drone
 
-        # Stop searching where they are; the mission thread takes it from here.
+        # Mapping: mark it and keep sweeping.
+        if self.mission_mode == 'map':
+            self.get_logger().info(f'{drone} saw the ball: {x:.1f} m forward, {y:.1f} m right (marked; mapping goes on)')
+            return
+
+        # Searching: stop both sweeps where they are; the mission thread takes it from here.
         for other in (PARENT, CHILD):
             if self.searching[other]:
                 self.searching[other] = False
@@ -334,10 +344,16 @@ class Coordinator(Node):
         plan = self.plan if self.plan[PARENT] is not None else self.plan_routes()
 
         lift = {PARENT: 0.0, CHILD: self.platform_height}
-        heights = {PARENT: self.parent_search_height, CHILD: self.child_search_height}
 
         def points(drone, waypoints):
             return [[round(x, 3), round(y, 3), round(z + lift[drone], 3)] for x, y, z in waypoints]
+
+        # The parent climbs to its launch hover carrying the child; the child climbs off it from there.
+        launch = self.parent_launch_height
+        takeoff = {
+            PARENT: [(0.0, 0.0, 0.0), (0.0, 0.0, launch)],
+            CHILD: [(0.0, 0.0, launch), (0.0, 0.0, launch + self.child_launch_clearance)],
+        }
 
         drones = {}
 
@@ -346,13 +362,13 @@ class Coordinator(Node):
             route = self.route[drone]
             setpoint = self.setpoint[drone]
             outbound, sweep = plan[drone]
-            takeoff = [(0.0, 0.0, 0.0), (0.0, 0.0, heights[drone])]
+            steering = bool(route) or (drone == CHILD and self.child_direct)
 
             drones[drone] = {
                 'position': points(drone, [frames[drone].to_mission(local)])[0],
-                'plan': points(drone, takeoff + outbound + sweep),
+                'plan': points(drone, takeoff[drone] + outbound + sweep),
                 'route': points(drone, list(route)) if route else [],
-                'setpoint': points(drone, [setpoint])[0] if route and setpoint is not None else None,
+                'setpoint': points(drone, [setpoint])[0] if steering and setpoint is not None else None,
                 'searching': self.searching[drone],
             }
 
@@ -367,6 +383,7 @@ class Coordinator(Node):
 
         mission = {
             'phase': self.phase,
+            'mode': self.mission_mode,
             # Mission origin (on the ground) and forward direction in the child's local frame
             # (N, E, Up; heading clockwise from North), for the RViz transform.
             'origin': [child.north, child.east, child.up - self.platform_height],
@@ -399,6 +416,20 @@ class Coordinator(Node):
 
     def parent_in_offboard(self):
         return self.parent_armed() and self.parent_mode() == 'OFFBOARD'
+
+    # The parent is down: PX4's land detector says so, or, without /extended_state, it is
+    # within ground_tolerance of the height it took off from.
+    def parent_on_ground(self):
+        if self.fresh(self.parent_landed_seen):
+            return self.parent_landed_state == ExtendedState.LANDED_STATE_ON_GROUND
+
+        here = self.position(PARENT)
+
+        return here is not None and here[2] <= self.ground_tolerance
+
+    # A platform fix newer than `age` s.
+    def platform_fresh(self, age):
+        return self.platform is not None and time.monotonic() - self.platform_seen < age
 
     # Latest local position of a drone and when it arrived.
     def local_position(self, drone):
@@ -447,6 +478,10 @@ class Coordinator(Node):
 
         return len(route) == 1 and distance(here, route[0]) <= self.tolerance
 
+    # The child's wait point: child_wait_offset to its side of the start, at its search height.
+    def wait_point(self):
+        return (0.0, self.child_side * self.child_wait_offset, self.child_search_height)
+
     # Runs at `rate`: steer both drones along their routes.
     def control_loop(self):
         for drone in (PARENT, CHILD):
@@ -457,7 +492,7 @@ class Coordinator(Node):
             self.publish_parent_setpoint()
 
         # The firmware forwards setpoints straight to PX4 while 'armed' on the ground, so only send them in flight.
-        if self.route[CHILD] is not None and self.child_state == 'mission':
+        if (self.route[CHILD] is not None or self.child_direct) and self.child_state == 'mission':
             self.publish_child_setpoint()
 
     def update_setpoint(self, drone):
@@ -477,7 +512,7 @@ class Coordinator(Node):
         while len(route) > 1 and distance(here, route[0]) <= self.tolerance:
             route.pop(0)
 
-        self.setpoint[drone] = step_toward(here, route[0], self.lookahead)
+        self.setpoint[drone] = step_toward(here, route[0], self.lead[drone])
 
     def publish_parent_setpoint(self):
         if self.setpoint[PARENT] is None:
@@ -541,7 +576,8 @@ class Coordinator(Node):
         ready = 'busy' if self.reserved else (self.readiness_problem() or 'yes')
 
         response.success = True
-        response.message = f'phase={self.phase}, ball={self.ball}, child={self.child_state}, parent_armed={self.parent_armed()}, ready={ready}'
+        response.message = (f'phase={self.phase}, mode={self.mission_mode}, ball={self.ball}, child={self.child_state}, '
+                            f'parent_armed={self.parent_armed()}, ready={ready}')
 
         return response
 
@@ -584,7 +620,7 @@ class Coordinator(Node):
         if not self.fresh(self.child_position_seen) or not self.fresh(self.child_seen, 5.0):
             return 'child telemetry lost'
 
-        if self.child_state == 'killed':
+        if self.child_state == 'killed' and not self.child_cut:
             return 'child flight terminated'
 
         if self.child_flying and self.child_state != 'mission':
@@ -673,54 +709,9 @@ class Coordinator(Node):
             lanes = [round(waypoint[1], 2) for waypoint in self.plan[drone][1][::2]]
             self.get_logger().info(f'{drone} lanes (m right of start): {lanes}')
 
-    # Arm the child firmware and let it take off from the parent's platform.
-    def child_takeoff(self, goal_handle):
-        # COMMAND_ARM prepares the firmware, not physical PX4 arming.
-        arm = retry(lambda: self.send(self.command_pub, 'COMMAND_ARM'), lambda: self.child_state == 'armed')
-        error = self.wait_until(goal_handle, arm, 20.0, 'child firmware preparation')
-
-        if error is not None:
-            return error
-
-        # MISSION_START arms PX4 and climbs; the firmware follows our setpoints after that.
-        start = retry(lambda: self.send(self.command_pub, 'COMMAND_MISSION_START'), lambda: self.child_state == 'mission')
-        error = self.wait_until(goal_handle, start, 20.0, 'child mission start')
-
-        if error is not None:
-            return error
-
-        self.child_flying = True
-        started = time.monotonic()
-        self.fly(CHILD, [(0.0, 0.0, self.child_search_height)])
-
-        airborne = lambda: time.monotonic() - started >= self.child_takeoff_time and self.route_done(CHILD)
-
-        return self.wait_until(goal_handle, airborne, self.leg_timeout, 'child takeoff')
-
-    # Child flies sideways to its outer lane, then starts its sweep.
-    def child_outbound(self, goal_handle):
-        outbound, sweep = self.plan[CHILD]
-        self.fly(CHILD, outbound)
-
-        error = self.wait_until(goal_handle, lambda: self.route_done(CHILD), self.leg_timeout, 'child outbound')
-
-        if error is None:
-            self.fly(CHILD, sweep)
-            self.searching[CHILD] = True
-
-        return error
-
-    # Arm the parent in offboard mode and climb to its search height.
+    # 1. Arm the parent in offboard mode and climb to its launch hover, carrying the child.
     def parent_takeoff(self, goal_handle):
-        gap = self.separation()
-
-        if gap is None or gap < self.min_separation:
-            return 'child is too close for the parent to take off'
-
-        # From here until the ball is found, the drones must stay apart.
-        self.check_separation = True
-
-        self.fly(PARENT, [(0.0, 0.0, self.parent_search_height)])
+        self.fly(PARENT, [(0.0, 0.0, self.parent_launch_height)])
         self.parent_offboard = True
 
         # PX4 only accepts offboard mode once setpoints have been streaming for a moment.
@@ -743,28 +734,103 @@ class Coordinator(Node):
 
         self.parent_flying = True
 
-        return self.wait_until(goal_handle, lambda: self.route_done(PARENT), self.leg_timeout, 'parent takeoff')
+        error = self.wait_until(goal_handle, lambda: self.route_done(PARENT), self.leg_timeout, 'parent takeoff')
 
-    # Parent flies sideways to its outer lane, then starts its sweep (unless the child already found the ball).
+        if error is not None:
+            return error
+
+        # A moment to settle before the child spins up on top of it.
+        return self.pause(goal_handle, 2.0, 'parent hover')
+
+    # 2. The parent holds its hover; the child arms on the platform and climbs straight up off it.
+    def child_launch(self, goal_handle):
+        if self.child_state != 'disarmed':
+            return f'child is {self.child_state} on the platform, not disarmed'
+
+        # The child sits on the parent, so it is where the parent is: anchor its mission frame there
+        # (the firmware takes this point as home at COMMAND_ARM too). This also absorbs anything
+        # its position did while it rode up.
+        self.anchor_child_frame()
+
+        # Its height reading on the hovering platform: the distance sensor still reads the platform
+        # (~0). The launch climbs child_launch_clearance above that, like the firmware's own takeoff.
+        self.child_launch_z = self.position(CHILD)[2]
+
+        # COMMAND_ARM prepares the firmware, not physical PX4 arming.
+        arm = retry(lambda: self.send(self.command_pub, 'COMMAND_ARM'), lambda: self.child_state == 'armed')
+        error = self.wait_until(goal_handle, arm, 20.0, 'child firmware preparation')
+
+        if error is not None:
+            return error
+
+        # MISSION_START arms PX4 and climbs off the platform; the firmware follows our setpoints after that.
+        start = retry(lambda: self.send(self.command_pub, 'COMMAND_MISSION_START'), lambda: self.child_state == 'mission')
+        error = self.wait_until(goal_handle, start, 20.0, 'child mission start')
+
+        if error is not None:
+            return error
+
+        self.child_flying = True
+        started = time.monotonic()
+        self.fly(CHILD, [(0.0, 0.0, self.child_launch_z + self.child_launch_clearance)])
+
+        airborne = lambda: time.monotonic() - started >= self.child_takeoff_time and self.route_done(CHILD)
+
+        return self.wait_until(goal_handle, airborne, self.leg_timeout, 'child launch')
+
+    # Move the child's mission frame (keeping its heading and height origin) so that the child is
+    # at the parent's horizontal position now.
+    def anchor_child_frame(self):
+        px, py, _ = self.position(PARENT)
+        cx, cy, _ = self.position(CHILD)
+        old = self.frame[CHILD]
+        north, east = self.child_local[0], self.child_local[1]
+        self.frame[CHILD] = MissionFrame((north - (px * old.cos - py * old.sin),
+                                          east - (px * old.sin + py * old.cos), old.up), old.heading)
+        self.get_logger().info(f'Child frame anchored on the parent: moved {math.hypot(cx - px, cy - py):.2f} m')
+
+    # 3. Child flies sideways to its outer lane, then starts its sweep.
+    def child_outbound(self, goal_handle):
+        outbound, sweep = self.plan[CHILD]
+        self.fly(CHILD, outbound)
+
+        error = self.wait_until(goal_handle, lambda: self.route_done(CHILD), self.leg_timeout, 'child outbound')
+
+        if error is None:
+            self.fly(CHILD, sweep)
+            self.searching[CHILD] = True
+
+        return error
+
+    # 4. Parent flies sideways to its outer lane, then starts its sweep (unless the child already found the ball).
     def parent_outbound(self, goal_handle):
+        error = self.wait_until(goal_handle, lambda: (self.separation() or 0.0) >= self.min_separation,
+                                self.leg_timeout, 'child clear of the parent')
+
+        if error is not None:
+            return error
+
+        # From here until the parent lands, the drones must stay apart.
+        self.check_separation = True
+
         outbound, sweep = self.plan[PARENT]
         self.fly(PARENT, outbound)
 
-        arrived = lambda: self.route_done(PARENT) or self.ball is not None
-        error = self.wait_until(goal_handle, arrived, self.leg_timeout, 'parent outbound')
+        stopped = lambda: self.ball is not None and self.mission_mode == 'search'
+        error = self.wait_until(goal_handle, lambda: self.route_done(PARENT) or stopped(), self.leg_timeout, 'parent outbound')
 
-        if error is None and self.ball is None:
+        if error is None and not stopped():
             self.fly(PARENT, sweep)
             self.searching[PARENT] = True
 
         return error
 
-    # Wait until the ball is found, both sweeps are done, or search_timeout runs out.
+    # 5. Wait until both sweeps are done (or the ball is found in search mode), or search_timeout runs out.
     def search(self, goal_handle):
         started = time.monotonic()
 
         def finished():
-            if self.ball is not None:
+            if self.ball is not None and self.mission_mode == 'search':
                 return True
 
             if self.route_done(PARENT) and self.route_done(CHILD):
@@ -777,46 +843,29 @@ class Coordinator(Node):
         self.searching[PARENT] = False
         self.searching[CHILD] = False
 
-        if error is None and self.ball is None:
-            self.get_logger().warn('Ball not found: landing the parent, then the child')
+        if error is None:
+            if not (self.route_done(PARENT) and self.route_done(CHILD)) and not (self.ball is not None and self.mission_mode == 'search'):
+                self.get_logger().warn('search_timeout reached: going home with the sweeps unfinished')
+
+            if self.mission_mode == 'search' and self.ball is None:
+                self.get_logger().warn('Ball not found')
 
         return error
 
-    # Bring the drones together next to the ball: parent low, child just above it.
-    def meet(self, goal_handle):
-        # The drones now come together on purpose; height keeps them apart instead of distance.
-        self.check_separation = False
+    # 6. Child to its wait point (clear of the start), then the parent back over the start.
+    def return_home(self, goal_handle):
+        self.hold(PARENT)
+        self.fly(CHILD, [self.wait_point()])
 
-        ball_x, ball_y = self.ball
-        meet_x = ball_x - self.meet_standoff
-        meet_y = ball_y
-        self.meet_point = (meet_x, meet_y)
-        child_height = self.parent_meet_height + self.child_meet_gap
-
-        # Child waits at its search height, above anything the parent does.
-        self.hold(CHILD)
-
-        # Parent comes down where it is, then flies low to the meeting point.
-        parent_x, parent_y, _ = self.position(PARENT)
-        self.fly(PARENT, [(parent_x, parent_y, self.parent_meet_height), (meet_x, meet_y, self.parent_meet_height)])
-
-        error = self.wait_until(goal_handle, lambda: self.route_done(PARENT), self.leg_timeout, 'parent to meeting point')
+        error = self.wait_until(goal_handle, lambda: self.route_done(CHILD), self.leg_timeout, 'child to its wait point')
 
         if error is not None:
             return error
 
-        # Child flies over at its search height, then comes down to just above the parent.
-        transit = max(self.child_search_height, child_height)
-        self.fly(CHILD, [(meet_x, meet_y, transit), (meet_x, meet_y, child_height)])
+        _, _, z = self.position(PARENT)
+        self.fly(PARENT, [(0.0, 0.0, max(z, self.parent_launch_height))])
 
-        error = self.wait_until(goal_handle, lambda: self.route_done(CHILD), self.leg_timeout, 'child to meeting point')
-
-        if error is not None:
-            return error
-
-        self.set_phase('MEET_HOLD')
-
-        return self.pause(goal_handle, self.meet_hold_time, 'meet hold')
+        return self.wait_until(goal_handle, lambda: self.route_done(PARENT), self.leg_timeout, 'parent return')
 
     # PX4 land mode where the parent is, then stop the offboard stream.
     def land_parent(self, goal_handle):
@@ -831,6 +880,211 @@ class Coordinator(Node):
 
         return error
 
+    # 7 + 8. Land the parent over the start, then make sure it is down and disarmed: force-disarm
+    # it if PX4 has not disarmed it parent_disarm_wait s after touchdown. Never in the air.
+    def land_and_estop_parent(self, goal_handle):
+        self.check_separation = False
+        self.set_phase('PARENT_LANDING')
+
+        error = self.land_parent(goal_handle)
+
+        if error is not None:
+            return error
+
+        error = self.wait_until(goal_handle, lambda: not self.parent_armed() or self.parent_on_ground(),
+                                self.land_timeout, 'parent touchdown')
+
+        if error is not None:
+            return error
+
+        self.set_phase('PARENT_ESTOP')
+
+        deadline = time.monotonic() + self.parent_disarm_wait
+        error = self.wait_until(goal_handle, lambda: not self.parent_armed() or time.monotonic() >= deadline,
+                                None, 'PX4 disarming the parent')
+
+        if error is not None:
+            return error
+
+        if self.parent_armed():
+            # Touchdown was seen above; check again right before cutting the motors.
+            if not self.parent_on_ground():
+                return 'parent not on the ground: not force-disarming it'
+
+            self.get_logger().warn(f'Parent still armed {self.parent_disarm_wait:.0f} s after touchdown: E-STOP (force disarm)')
+            kill = retry(lambda: parent_force_disarm(self), lambda: not self.parent_armed(), 0.5)
+            error = self.wait_until(goal_handle, kill, 5.0, 'parent e-stop')
+
+            if error is not None:
+                return error
+
+        # It has to stay disarmed: from here on, arming again aborts the child's landing.
+        self.parent_estopped = True
+        error = self.pause(goal_handle, self.estop_settle, 'parent staying disarmed')
+
+        if error is None:
+            self.get_logger().info('Parent down and disarmed: the child may land on it')
+
+        return error
+
+    # True when the parent has armed again since its e-stop.
+    def parent_rearmed(self):
+        return self.parent_estopped and self.parent_armed()
+
+    # 9. Child over the parent at its search height, then down to dock_approach_height above the platform.
+    def child_approach(self, goal_handle):
+        x, y, _ = self.position(PARENT)
+        self.meet_point = (x, y)
+
+        _, _, z = self.position(CHILD)
+        transit = max(z, self.child_search_height)
+
+        self.fly(CHILD, [(x, y, transit), (x, y, self.dock_approach_height)])
+
+        error = self.wait_until(goal_handle, lambda: self.route_done(CHILD) or self.parent_rearmed(),
+                                self.leg_timeout, 'child over the parent')
+
+        if error is None and self.parent_rearmed():
+            return 'parent armed again'
+
+        return error
+
+    # 10. Wait for a platform fix; if none comes, spiral slowly around the expected point.
+    # Returns (error, found).
+    def find_platform(self, goal_handle):
+        found = lambda: self.platform_fresh(self.dock_params.fresh_age)
+        stop = lambda: found() or self.parent_rearmed()
+
+        deadline = time.monotonic() + self.dock_find_time
+        error = self.wait_until(goal_handle, lambda: stop() or time.monotonic() >= deadline, None, 'platform fix')
+
+        if error is not None or found() or self.parent_rearmed():
+            return error, found()
+
+        x, y = self.meet_point
+        spiral = square_spiral((x, y), self.dock_search_step, self.dock_search_radius)
+        self.get_logger().warn(f'No platform fix over the landing spot: searching {len(spiral)} points '
+                               f'out to {self.dock_search_radius:.1f} m')
+
+        self.lead[CHILD] = self.dock_search_lookahead
+        self.fly(CHILD, [(px, py, self.dock_approach_height) for px, py in spiral])
+
+        error = self.wait_until(goal_handle, lambda: stop() or self.route_done(CHILD),
+                                self.leg_timeout + 4.0 * len(spiral), 'platform search')
+
+        self.lead[CHILD] = self.lookahead
+
+        if error is None and found():
+            self.hold(CHILD)
+
+        return error, found()
+
+    # 11. Tag-guided landing on the platform. Returns (error, docked).
+    def dock_child(self, goal_handle):
+        docked_up = self.frame[CHILD].up     # the child's local Up resting on the platform at the start
+        frame = self.frame[CHILD]
+
+        docking = Docking(frame.to_local(self.position(CHILD)), docked_up, self.dock_params)
+        self.route[CHILD] = None
+        self.setpoint[CHILD] = frame.to_mission(tuple(docking.setpoint))
+        self.child_direct = True
+
+        last = time.monotonic()
+        said = 0.0
+
+        try:
+            while rclpy.ok():
+                error = self.check_safety(goal_handle)
+
+                if error is not None:
+                    return error, False
+
+                if self.parent_rearmed():
+                    self.get_logger().error('Parent armed again during the platform landing: aborting it')
+                    return None, False
+
+                now = time.monotonic()
+                dt, last = now - last, now
+
+                # Stale position: hold the setpoint rather than steer from an old fix.
+                if now - self.child_position_seen > CONTROL_TIMEOUT:
+                    time.sleep(DOCK_PERIOD)
+                    continue
+
+                age = now - self.platform_seen if self.platform is not None else math.inf
+                action, status = docking.step(dt, self.child_local, self.platform, age)
+                self.setpoint[CHILD] = frame.to_mission(tuple(docking.setpoint))
+
+                if now - said >= 1.0:
+                    self.get_logger().info(f'Platform landing: {status}')
+                    said = now
+
+                    feedback = Mission.Feedback()
+                    feedback.phase = self.phase
+                    feedback.detail = status
+                    goal_handle.publish_feedback(feedback)
+
+                if action == 'cut':
+                    self.get_logger().info(f'On the platform ({status}): motors off')
+                    break
+
+                if action == 'timeout':
+                    self.get_logger().error(f'Platform landing: {status}')
+                    return None, False
+
+                time.sleep(DOCK_PERIOD)
+            else:
+                return 'ROS shutdown', False
+
+            # Cut the motors: a plain disarm is refused while PX4 thinks it is flying.
+            self.child_flying = False
+            self.child_cut = True
+            self.child_direct = False
+            self.send(self.command_pub, 'COMMAND_KILL')
+            kill = retry(lambda: self.send(self.command_pub, 'COMMAND_KILL'), lambda: self.child_state == 'killed', 0.2)
+            error = self.wait_until(goal_handle, kill, 3.0, 'child motors off')
+
+            if error is not None:
+                return error, True
+
+            # Back to disarmed, ready for the next mission (and child_slam closes its flight log).
+            error = self.pause(goal_handle, 2.0, 'child settling on the platform')
+
+            if error is None:
+                disarm = retry(lambda: self.send(self.command_pub, 'COMMAND_DISARM'), lambda: self.child_state == 'disarmed')
+                self.wait_until(goal_handle, disarm, 5.0, 'child disarm')
+
+            return None, True
+
+        finally:
+            self.child_direct = False
+
+    # Not on the platform: climb back up, fly to the wait point and land there.
+    def land_child_aside(self, goal_handle, reason):
+        self.get_logger().warn(f'Child landing on the parent abandoned ({reason}): landing at its wait point')
+        self.set_phase('CHILD_LANDING_ASIDE')
+
+        self.child_direct = False
+        self.lead[CHILD] = self.lookahead
+
+        x, y, z = self.position(CHILD)
+        wait = self.wait_point()
+        self.fly(CHILD, [(x, y, max(z, self.dock_approach_height + 0.5)), (wait[0], wait[1], max(z, self.dock_approach_height + 0.5)), wait])
+
+        error = self.wait_until(goal_handle, lambda: self.route_done(CHILD), self.leg_timeout, 'child to its wait point')
+
+        if error is not None:
+            return error
+
+        error = self.land_child(goal_handle)
+
+        if error is not None:
+            return error
+
+        deadline = time.monotonic() + self.land_timeout
+
+        return self.wait_until(goal_handle, lambda: self.child_state == 'disarmed' or time.monotonic() >= deadline, None, 'child landing')
+
     # Firmware ELAND: PX4 land mode where the child is.
     def land_child(self, goal_handle):
         self.child_flying = False
@@ -842,6 +1096,42 @@ class Coordinator(Node):
         self.route[CHILD] = None
 
         return error
+
+    # 9-11: the child comes down on the parent, or next to it if that fails. Returns an error or None.
+    def child_land_on_parent(self, goal_handle):
+        self.set_phase('CHILD_APPROACH')
+        error = self.child_approach(goal_handle)
+
+        if error == 'parent armed again':
+            return self.land_child_aside(goal_handle, error)
+
+        if error is not None:
+            return error
+
+        self.set_phase('CHILD_FIND_PLATFORM')
+        error, found = self.find_platform(goal_handle)
+
+        if error is not None:
+            return error
+
+        if self.parent_rearmed():
+            return self.land_child_aside(goal_handle, 'parent armed again')
+
+        if not found:
+            return self.land_child_aside(goal_handle, 'platform tags not seen')
+
+        self.set_phase('CHILD_DOCKING')
+        error, docked = self.dock_child(goal_handle)
+
+        if error is not None:
+            return error
+
+        if not docked:
+            return self.land_child_aside(goal_handle, 'parent armed again' if self.parent_rearmed() else 'platform landing failed')
+
+        self.landing = 'docked'
+
+        return None
 
     # Land the parent, then the child.
     def land_both(self, goal_handle):
@@ -946,61 +1236,57 @@ class Coordinator(Node):
         try:
             self.plan_mission()
 
-            # The child takes off from the parent's platform and flies out to its side.
-            self.set_phase('CHILD_TAKEOFF')
-            error = self.child_takeoff(goal_handle)
+            # The parent takes off carrying the child, then the child launches from it in the air.
+            self.set_phase('PARENT_TAKEOFF')
+            error = self.parent_takeoff(goal_handle)
+
+            if error is None:
+                self.set_phase('CHILD_LAUNCH')
+                error = self.child_launch(goal_handle)
 
             if error is None:
                 self.set_phase('CHILD_OUTBOUND')
                 error = self.child_outbound(goal_handle)
 
-            # The parent takes off once the child is clear, then flies out to the other side.
-            if error is None:
-                self.set_phase('PARENT_TAKEOFF')
-                error = self.parent_takeoff(goal_handle)
-
             if error is None:
                 self.set_phase('PARENT_OUTBOUND')
                 error = self.parent_outbound(goal_handle)
 
-            # Both sweep their halves until the ball is found or the lanes run out.
+            # Both sweep their halves until the lanes run out (or the ball is found, in search mode).
             if error is None:
-                self.set_phase('SEARCHING')
+                self.set_phase('MAPPING' if self.mission_mode == 'map' else 'SEARCHING')
                 error = self.search(goal_handle)
 
-            # Found: parent low, child just above it.
-            if error is None and self.ball is not None:
-                self.set_phase('MEETING')
-                error = self.meet(goal_handle)
-
-            # DOCKING (disabled until docking works).
-            # if error is None and self.ball is not None:
-            #     self.set_phase('DOCKING')
-            #     error = self.dock_child(goal_handle)
-            #
-            # if error is None and self.ball is not None:
-            #     self.set_phase('VERIFY_LANDING')
-            #     error = self.verify_landing(goal_handle)
-
-            # Land the parent, then the child.
             if error is None:
-                error = self.land_both(goal_handle)
+                self.set_phase('RETURNING')
+                error = self.return_home(goal_handle)
+
+            # The parent lands and is made safe before the child comes near it.
+            if error is None:
+                error = self.land_and_estop_parent(goal_handle)
+
+            if error is None:
+                if self.landing is None:
+                    self.landing = 'aside'
+                error = self.child_land_on_parent(goal_handle)
 
         except Exception as exception:
             error = f'unexpected error: {exception!r}'
 
         try:
-            if error is None and self.ball is not None:
+            ball = '' if self.ball is None else f'The {self.finder} saw the ball at {self.ball[0]:.1f} m forward, {self.ball[1]:.1f} m right. '
+
+            if error is None and self.landing == 'docked':
                 self.set_phase('COMPLETE')
                 result.success = True
-                result.message = f'The {self.finder} found the ball at {self.ball[0]:.1f} m forward, {self.ball[1]:.1f} m right; both drones landed'
+                result.message = f'{ball}Both sweeps flown; the parent landed and the child landed on it'
                 # succeed marks the ROS action as successfully completed.
                 goal_handle.succeed()
 
             elif error is None:
-                self.set_phase('NOT_FOUND')
+                self.set_phase('LANDED_ASIDE')
                 result.success = False
-                result.message = 'Ball not found; both drones landed'
+                result.message = f'{ball}Both sweeps flown and both drones landed, but the child landed at its wait point, not on the parent'
                 # abort marks the action as failed.
                 goal_handle.abort()
 
@@ -1026,6 +1312,7 @@ class Coordinator(Node):
         finally:
             # Stop steering both drones and release the coordinator.
             self.route = {PARENT: None, CHILD: None}
+            self.child_direct = False
             self.parent_offboard = False
             self.searching = {PARENT: False, CHILD: False}
 
@@ -1033,14 +1320,9 @@ class Coordinator(Node):
                 self.active_child = None
                 self.reserved = False
 
-    # Abort: land the parent, then the child. A parent that has left offboard mode is left to
-    # its pilot or PX4 failsafe.
+    # Abort: a child flying near the parent first moves out to its wait point, then the parent
+    # lands, then the child. A parent that has left offboard mode is left to its pilot or PX4 failsafe.
     def stop_mission(self, error):
-        # DOCKING (disabled): cancel docking first if it was running.
-        # if self.phase == 'DOCKING' or self.phase == 'VERIFY_LANDING':
-        #     # TODO (Gauri): Confirm docking cancellation command.
-        #     self.send(self.docking_pub, 'TODO_CANCEL')
-
         self.set_phase('ABORTING')
         self.get_logger().error(f'Aborting: {error}')
 
@@ -1049,19 +1331,32 @@ class Coordinator(Node):
 
         self.check_separation = False
         self.searching = {PARENT: False, CHILD: False}
+        self.child_direct = False
+        self.lead[CHILD] = self.lookahead
 
         # The child hovers while the parent lands, unless the child is the one in trouble.
         child_ok = self.child_state == 'mission' and self.fresh(self.child_position_seen)
 
         if child_ok:
-            self.hold(CHILD)
+            gap = self.separation()
+
+            # Over or near the parent (launching, docking): get out from above it first.
+            if gap is not None and gap < self.min_separation:
+                x, y, z = self.position(CHILD)
+                px, py, _ = self.position(PARENT)
+                wait = (px, py + self.child_side * self.child_wait_offset, max(z, self.child_search_height))
+                self.fly(CHILD, [(x, y, wait[2]), wait])
+                self.get_logger().warn('Moving the child away from the parent before anything lands')
+                self.wait_until(None, lambda: self.route_done(CHILD), self.leg_timeout, 'child clear of the parent')
+            else:
+                self.hold(CHILD)
         else:
             self.stop_child()
 
         if self.parent_in_offboard():
             self.land_parent(None)
 
-        elif self.parent_armed():
+        elif self.parent_armed() and not self.parent_estopped:
             self.get_logger().error('Parent is armed but not in offboard mode: leaving it to the pilot / PX4 failsafe')
 
         self.parent_offboard = False
