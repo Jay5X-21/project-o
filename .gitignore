@@ -27,3 +27,6 @@ micro_ros_espidf_component/
 /child/firmware/components
 
 *.ulg
+
+# Local page editor
+site_editor/
