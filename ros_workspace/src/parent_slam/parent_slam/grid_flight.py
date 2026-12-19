@@ -5,42 +5,7 @@ come back over the takeoff spot and land.
     ros2 run parent_slam grid_flight --dry-run    # print the plan from where it sits, don't fly
     ros2 run parent_slam grid_flight              # 3 m, 30 x 30 ft to the right of the nose
     ros2 run parent_slam grid_flight --height 3.0 --size-ft 30 --spacing 2.0 --speed 0.5 --side left
-
-With parent_slam running, the flight gives its own mosaic and debug log on the Jetson
-(~/opossum_mosaics, ~/opossum_logs): arming starts them, the disarm after landing saves them.
-
-The square starts at the takeoff spot and extends forward and to the right (--side left: left)
-of where the drone faces at takeoff; the drone keeps that heading throughout. PX4 often resets
-its heading estimate early in the climb (in-flight compass alignment, or OpenVINS taking over):
-the same physical heading then has a different number. So the climb follows PX4's heading
-instead of holding the number read on the ground, and the grid is laid out at the top, from
-where the nose points there (logged as "Grid laid out in the air"). Lanes run forward
-and back, evenly spaced and at most --spacing apart (30 ft at 2.0 m: 6 lanes 1.83 m apart; the
-RealSense infrared camera sees about 4-5 m across from 3 m, so neighbouring lanes overlap by
-more than half for the SLAM).
-
-  1. Waits for MAVROS and a position; refuses if the drone is already armed.
-  2. Prints the plan and waits for Enter (--yes skips that).
-  3. Streams a setpoint where the drone sits, switches to OFFBOARD and arms.
-  4. Climbs straight up to --height (yaw following PX4's estimate), hovers SETTLE s, lays the
-     grid out from there, flies each lane at --speed, then back over the takeoff spot.
-  5. AUTO.LAND there. PX4 disarms by itself a moment after touchdown; if it is still armed
-     --disarm-wait s after PX4 reports it on the ground, it is force-disarmed (e-stop:
-     MAV_CMD_COMPONENT_ARM_DISARM, 21196). Never in the air.
-
-Safety (as cube_flight)
-  - You take over (QGC or RC switches it out of OFFBOARD): the script stops sending and exits.
-  - Position older than 0.5 s, the drone further than --fence m outside the square (or above
-    --height + --fence), or a waypoint not reached in time: AUTO.LAND where it is.
-  - Ctrl-C: AUTO.LAND where it is.
-  - If this script dies, PX4's offboard-loss failsafe takes over (COM_OBL_RC_ACT).
-
-MAVROS in --mavros (/mavros, as `ros2 run mavros mavros_node` on our Jetson; '' = the root):
-    in:  <ns>/state, <ns>/extended_state, <ns>/local_position/pose
-    out: <ns>/setpoint_position/local
-    services: <ns>/set_mode, <ns>/cmd/arming, <ns>/cmd/command (the e-stop)
 """
-
 import argparse
 import math
 import sys

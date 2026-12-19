@@ -14,8 +14,8 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', 'opossum_gcs'))   # when oposs
 
 from opossum_gcs.geometry import camera_mount  # noqa: E402
 from opossum_gcs.mosaic import GroundMosaic  # noqa: E402
-from parent_slam.core import (MosaicWriter, body_from_camera, camera_prior, flight_name, intrinsics,  # noqa: E402
-                              to_gray)
+from opossum_gcs.slam_files import MosaicWriter, flight_name  # noqa: E402
+from parent_slam.core import body_from_camera, camera_prior, intrinsics, to_gray  # noqa: E402
 
 K = np.array([[380.0, 0.0, 320.0], [0.0, 380.0, 240.0], [0.0, 0.0, 1.0]])
 

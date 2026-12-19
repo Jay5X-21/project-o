@@ -59,6 +59,7 @@
 #include <rclc/rclc.h>
 
 #include "esp_netif.h"
+#include "esp_wifi.h"
 
 #ifdef CONFIG_MICRO_ROS_ESP_XRCE_DDS_MIDDLEWARE
 #include <rmw_microros/rmw_microros.h>
@@ -105,6 +106,11 @@ static const char *TAG = "drone";
 #define C2_CHECK_INTERVAL_MS 1000  /* interval between checks */
 #define C2_FAIL_THRESHOLD    2     /* consecutive failures before ELAND */
 
+/* How long creating the node, a publisher or a subscription may wait for the agent's reply
+ * (micro-ROS's default is 1 s). Over the phone hotspot replies get lost, and the longer wait
+ * lets micro-ROS send the request again. */
+#define ENTITY_CREATION_TIMEOUT_MS 5000
+
 /* ── Mission parameters ────────────────────────────────────────────────── */
 #define MISSION_TAKEOFF_ALT_M      1.5f            /* Option B — change to 2.0 for tight swarm */
 #define MISSION_TAKEOFF_WAIT_MS    5000
@@ -114,9 +120,12 @@ static const char *TAG = "drone";
 
 /* ── Telemetry to the GCS ──────────────────────────────────────────────── */
 /* The telemetry timer ticks every TELEMETRY_PERIOD_MS and publishes
- * /position on every tick. /position is best effort: a reliable publish
- * blocks until the agent acknowledges it, which at this rate would stall
- * the executor (and the command/control subscriptions) on Wi-Fi round trips. */
+ * /position on every tick. /position, /attitude and /velocity are best effort:
+ * a reliable publish blocks until the agent acknowledges it (up to 1 s,
+ * RMW_UXRCE_PUBLISH_RELIABLE_TIMEOUT), which at these rates stalls the executor,
+ * the command/control subscriptions and the C2 ping on Wi-Fi round trips.
+ * Their ROS subscribers all use qos_profile_sensor_data (best effort).
+ * /state stays reliable: its subscribers use reliable depth-10 QoS. */
 #define TELEMETRY_PERIOD_MS        20              /* 50 Hz /position */
 #define ATTITUDE_EVERY_TICKS       (100  / TELEMETRY_PERIOD_MS)   /* /attitude, /velocity: 10 Hz */
 #define STATE_EVERY_TICKS          (2000 / TELEMETRY_PERIOD_MS)   /* /state re-publish: 2 s */
@@ -133,6 +142,20 @@ static const char *TAG = "drone";
     { rcl_ret_t _rc = (fn); \
       if (_rc != RCL_RET_OK) { \
           printf("Failed line %d: %d. Aborting.\n", __LINE__, (int)_rc); \
+          vTaskDelete(NULL); } }
+/* For creating the node and its publishers, subscriptions, timer and executor. Each waits
+ * up to 1 s for the agent's reply (RMW_UXRCE_ENTITY_CREATION_TIMEOUT), and over the phone
+ * hotspot one can come too late. On the ground, restart for a clean micro-ROS session and
+ * try again (as the C2 watchdog does) instead of staying up with no ROS until a reset. */
+#define RCSETUP(fn) \
+    { rcl_ret_t _rc = (fn); \
+      if (_rc != RCL_RET_OK) { \
+          printf("Failed line %d: %d.\n", __LINE__, (int)_rc); \
+          if (drone_state == DRONE_DISARMED || drone_state == DRONE_KILLED) { \
+              ESP_LOGE(TAG, "micro-ROS setup failed while disarmed: restarting to try again"); \
+              vTaskDelay(pdMS_TO_TICKS(500)); \
+              esp_restart(); } \
+          printf("Aborting.\n"); \
           vTaskDelete(NULL); } }
 #define RCSOFTCHECK(fn) \
     { rcl_ret_t _rc = (fn); \
@@ -840,6 +863,50 @@ static void mavlink_rx_task_fn(void *arg)
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
+ * CPU use per task (diagnostic)
+ *
+ * Every CPU_STATS_PERIOD_MS, prints each task's share of the CPU over that
+ * window, as name(priority)=percent. Runs at the top priority so it still
+ * prints when lower tasks are starved. Compiled only with
+ * CONFIG_FREERTOS_USE_TRACE_FACILITY and CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS.
+ * ══════════════════════════════════════════════════════════════════════════ */
+#if defined(CONFIG_FREERTOS_USE_TRACE_FACILITY) && defined(CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS)
+#define CPU_STATS_PERIOD_MS 5000
+#define CPU_STATS_MAX_TASKS 24
+
+static void cpu_stats_task_fn(void *arg)
+{
+    static TaskStatus_t prev[CPU_STATS_MAX_TASKS], cur[CPU_STATS_MAX_TASKS];
+    UBaseType_t n_prev = 0;
+    configRUN_TIME_COUNTER_TYPE total_prev = 0;
+    while (true) {
+        configRUN_TIME_COUNTER_TYPE total = 0;
+        UBaseType_t n = uxTaskGetSystemState(cur, CPU_STATS_MAX_TASKS, &total);
+        configRUN_TIME_COUNTER_TYPE window = total - total_prev;
+        if (n_prev > 0 && window > 0) {
+            printf("\r\nCPU %d s:", CPU_STATS_PERIOD_MS / 1000);
+            for (UBaseType_t i = 0; i < n; i++) {
+                configRUN_TIME_COUNTER_TYPE before = 0;
+                for (UBaseType_t j = 0; j < n_prev; j++) {
+                    if (prev[j].xHandle == cur[i].xHandle) { before = prev[j].ulRunTimeCounter; break; }
+                }
+                unsigned pct = (unsigned)((uint64_t)(cur[i].ulRunTimeCounter - before) * 100 / window);
+                if (pct > 0) {
+                    printf(" %s(%u)=%u%%", cur[i].pcTaskName,
+                           (unsigned)cur[i].uxCurrentPriority, pct);
+                }
+            }
+            printf("\r\n");
+        }
+        memcpy(prev, cur, sizeof(TaskStatus_t) * n);
+        n_prev = n;
+        total_prev = total;
+        vTaskDelay(pdMS_TO_TICKS(CPU_STATS_PERIOD_MS));
+    }
+}
+#endif
+
+/* ══════════════════════════════════════════════════════════════════════════
  * micro-ROS task
  * ══════════════════════════════════════════════════════════════════════════ */
 
@@ -868,38 +935,42 @@ static void micro_ros_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(2000));
     }
     ESP_LOGI(TAG, "micro-ROS agent connected!");
+#ifdef CONFIG_MICRO_ROS_ESP_XRCE_DDS_MIDDLEWARE
+    RCSOFTCHECK(rmw_uros_set_context_entity_creation_session_timeout(
+        rcl_context_get_rmw_context(&support.context), ENTITY_CREATION_TIMEOUT_MS));
+#endif
 
     rcl_node_t node;
     char node_name[32];
     snprintf(node_name, sizeof(node_name), "esp32_drone_brain_%d", DRONE_ID);
-    RCCHECK(rclc_node_init_default(&node, node_name, "", &support));
+    RCSETUP(rclc_node_init_default(&node, node_name, "", &support));
 
     /* ── Publishers ──────────────────────────────────────────────────────── */
-    RCCHECK(rclc_publisher_init_default(&publisher_state, &node,
+    RCSETUP(rclc_publisher_init_default(&publisher_state, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String), topic_state));
 
-    RCCHECK(rclc_publisher_init_default(&publisher_battery, &node,
+    RCSETUP(rclc_publisher_init_default(&publisher_battery, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int8), topic_battery));
 
-    RCCHECK(rclc_publisher_init_default(&publisher_attitude, &node,
+    /* /attitude, /position and /velocity are best effort: see TELEMETRY_PERIOD_MS */
+    RCSETUP(rclc_publisher_init_best_effort(&publisher_attitude, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Vector3), topic_attitude));
 
-    /* Best effort: see TELEMETRY_PERIOD_MS */
-    RCCHECK(rclc_publisher_init_best_effort(&publisher_position, &node,
+    RCSETUP(rclc_publisher_init_best_effort(&publisher_position, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Vector3), topic_position));
 
-    RCCHECK(rclc_publisher_init_default(&publisher_velocity, &node,
+    RCSETUP(rclc_publisher_init_best_effort(&publisher_velocity, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Vector3), topic_velocity));
 
 
     /* ── Subscribers ─────────────────────────────────────────────────────── */
-    RCCHECK(rclc_subscription_init_best_effort(&command_sub, &node,
+    RCSETUP(rclc_subscription_init_best_effort(&command_sub, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String), topic_gcs_command));
 
-    RCCHECK(rclc_subscription_init_best_effort(&config_sub, &node,
+    RCSETUP(rclc_subscription_init_best_effort(&config_sub, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, String), topic_gcs_config));
 
-    RCCHECK(rclc_subscription_init_best_effort(&control_sub, &node,
+    RCSETUP(rclc_subscription_init_best_effort(&control_sub, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, PoseStamped),
         topic_gcs_control));
 
@@ -918,18 +989,18 @@ static void micro_ros_task(void *arg)
 
     /* ── Timer + executor (1 timer + 3 subscriptions = 4 handles) ─────── */
     rcl_timer_t timer;
-    RCCHECK(rclc_timer_init_default(&timer, &support, RCL_MS_TO_NS(TELEMETRY_PERIOD_MS),
+    RCSETUP(rclc_timer_init_default(&timer, &support, RCL_MS_TO_NS(TELEMETRY_PERIOD_MS),
                                     timer_callback));
 
 
     rclc_executor_t executor;
-    RCCHECK(rclc_executor_init(&executor, &support.context, 4, &allocator));
-    RCCHECK(rclc_executor_add_timer(&executor, &timer));
-    RCCHECK(rclc_executor_add_subscription(&executor, &command_sub,
+    RCSETUP(rclc_executor_init(&executor, &support.context, 4, &allocator));
+    RCSETUP(rclc_executor_add_timer(&executor, &timer));
+    RCSETUP(rclc_executor_add_subscription(&executor, &command_sub,
                 &command_msg, &command_callback, ON_NEW_DATA));
-    RCCHECK(rclc_executor_add_subscription(&executor, &config_sub,
+    RCSETUP(rclc_executor_add_subscription(&executor, &config_sub,
                 &config_msg, &config_callback, ON_NEW_DATA));
-    RCCHECK(rclc_executor_add_subscription(&executor, &control_sub,
+    RCSETUP(rclc_executor_add_subscription(&executor, &control_sub,
                 &control_msg, &control_callback, ON_NEW_DATA));
 
     /* C2 watchdog state — ping runs in this task to avoid transport race conditions */
@@ -1014,6 +1085,11 @@ void app_main(void)
     /* Initialize the network before starting micro-ROS. */
 #if defined(CONFIG_MICRO_ROS_ESP_NETIF_WLAN) || defined(CONFIG_MICRO_ROS_ESP_NETIF_ENET)
     ESP_ERROR_CHECK(uros_network_interface_initialize());
+    /* Wi-Fi power save off. With it on (the default) the radio sleeps between the hotspot's
+     * beacons, so the agent's replies wait for it, and micro-ROS gives up creating a
+     * publisher or subscription after 1 s. */
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_ps(WIFI_PS_NONE));
+    ESP_LOGI(TAG, "Wi-Fi power save off");
     set_device_hostname_from_drone_id();
     /* Keep DHCP enabled. The phone hotspot assigns the ESP32 its IP,
      * gateway and netmask automatically. */
@@ -1058,6 +1134,9 @@ void app_main(void)
 
     uart_mavlink_init();
     xTaskCreate(mavlink_rx_task_fn, "mav_rx", 4096, NULL, 4, NULL);
+#if defined(CONFIG_FREERTOS_USE_TRACE_FACILITY) && defined(CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS)
+    xTaskCreate(cpu_stats_task_fn, "cpu_stats", 4096, NULL, configMAX_PRIORITIES - 1, NULL);
+#endif
 
     /* ESP32-C6 has no external PSRAM on the XIAO board.
      * Allocate the micro-ROS task stack from internal SRAM. FreeRTOS stack

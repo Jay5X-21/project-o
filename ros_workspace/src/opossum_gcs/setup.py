@@ -22,11 +22,8 @@ setup(
     license='UNLICENSED',
     entry_points={
         'console_scripts': [
-            'mission_node = opossum_gcs.mission_node:main',
             'vision_node = opossum_gcs.vision_node:main',
             'slam_node = opossum_gcs.slam_node:main',
-            'slam_replay = opossum_gcs.slam_replay:main',
-            'hop_test_node = opossum_gcs.hop_test_node:main',
             'viz_node = opossum_gcs.viz_node:main',
             'coordinator = opossum_gcs.coordinator:main',
             'sim_node = opossum_gcs.sim_node:main',

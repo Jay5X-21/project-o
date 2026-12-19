@@ -300,6 +300,6 @@ child_slam:
     mosaic_resolution: 0.005    # metres per pixel
     mosaic_max_px: 6000         # largest side (30 m at 5 mm/px: a 20 m grid_search + footprint)
     mosaic_publish_max_px: 1500 # the published image is shrunk to fit; the saved file is not
-    log_dir: ~/opossum_logs/drone_1   # debug log per flight, for slam_replay ('' = off)
+    log_dir: ~/opossum_logs/drone_1   # debug log per flight ('' = off)
     log_images: true            # every frame, as the camera's own JPEG bytes (no re-encoding)
     log_max_mb: 3000.0          # images stop (records go on) when a flight's log reaches this

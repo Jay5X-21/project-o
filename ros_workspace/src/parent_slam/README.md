@@ -31,7 +31,7 @@ Copy them to the laptop (the Jetson is `10.42.10.1` on its network; rsync only c
 rsync -av op@10.42.10.1:opossum_mosaics/ ./opossum_mosaics/
 ```
 
-## Debug log and replay
+## Debug log
 
 Each flight also writes a debug log to `~/opossum_logs/flight_<takeoff time>/`:
 
@@ -46,25 +46,6 @@ Each flight also writes a debug log to `~/opossum_logs/flight_<takeoff time>/`:
 
 It is about 3 MB per second of flight; images stop at 3 GB a flight (`log_max_mb`). The files
 are pushed to disk every 2 s, so a pulled battery loses only the last few seconds.
-
-`replay` reads a log on the laptop, without ROS:
-```bash
-rsync -av op@10.42.10.1:opossum_logs/ ~/opossum_logs/
-R=ros_workspace/src/parent_slam/parent_slam/replay.py     # or: ros2 run parent_slam replay
-python3 $R ~/opossum_logs/flight_<time>                    # what happened, and what looks wrong
-python3 $R ~/opossum_logs/flight_<time> --mosaic ~/m --align         # rebuild the mosaic, north up
-python3 $R ~/opossum_logs/flight_<time> --video ~/m.mp4 --align      # video of it being stitched
-python3 $R ~/opossum_logs/flight_<time> --rerun --set n_features=1200  # try other SLAM settings
-python3 $R ~/opossum_logs/flight_<time> --csv ~/frames.csv           # one row per frame
-```
-- `--mosaic` and `--video` paint every frame that has both an image and a pose, at the pose
-  the SLAM found on the drone. That works on a log that was cut short.
-- `--align` turns and shifts the map onto PX4's GPS path. The SLAM takes its starting heading
-  from PX4; if the compass was off at takeoff, the whole map is turned by that error.
-- `--rerun` matches the drone to within a few cm. It is exact only with the Jetson's OpenCV
-  version (4.5.4).
-
-You need Python 3 with numpy and opencv-python.
 
 ## MAVROS pose rate
 
@@ -246,9 +227,9 @@ cd ros_workspace/src/parent_slam && python3 -m pytest test
 ```
 No ROS needed. The tests check:
 - the MAVROS-to-camera pose and image decoding;
-- file naming and saving, and that the `.json` puts a point on the ground where it really is;
-- the cube routes;
-- the debug log: writing it, reading one cut short by a power cut, dropping images when the
-  disk falls behind;
-- `replay`: the mosaic it rebuilds lands on the ground where it really is, `--align` finds a
-  heading error, the report and the video.
+- file naming and saving (opossum_gcs/slam_files.py, which parent_slam uses), and that the
+  `.json` puts a point on the ground where it really is;
+- the cube routes.
+
+The debug log is opossum_gcs/flight_log.py, shared with the child and tested in
+opossum_gcs/test/test_slam_log.py.

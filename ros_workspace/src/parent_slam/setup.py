@@ -26,7 +26,6 @@ setup(
             'parent_slam = parent_slam.node:main',
             'cube_flight = parent_slam.cube_flight:main',
             'grid_flight = parent_slam.grid_flight:main',
-            'replay = parent_slam.replay:main',
         ],
     },
 )

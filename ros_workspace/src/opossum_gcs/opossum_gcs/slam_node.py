@@ -1,48 +1,3 @@
-#!/usr/bin/env python3
-"""Ground SLAM for the child's downward camera (ground_slam.py), run the way the parent's
-parent_slam runs: one map, one mosaic and one debug log per flight.
-
-    ros2 launch opossum_gcs vision.launch.py        (as child_slam)
-
-A flight lasts from the child leaving `disarmed` (the firmware's `armed`, then `mission`,
-`returning_home`, `landing`: flying_states) until it is `disarmed` or `killed` again
-(/<drone>/state). Each flight starts a new map, and writes new files named after its start:
-    <mosaic_dir>/mosaic_<time>.png        the ground stitched from the keyframes, north up
-    <mosaic_dir>/mosaic_<time>_track.jpg  the same with the flight path
-    <mosaic_dir>/mosaic_<time>.json       metres per pixel, local N / E of the corner
-    <log_dir>/flight_<time>/              debug log (flight_log.py): every frame as the SLAM
-                                          saw it, with its prior, tags and result. Replay it
-                                          on a laptop: ros2 run opossum_gcs slam_replay <folder>
-While flying the mosaic is rewritten every autosave_period, and Ctrl-C saves too, so a
-crash loses little. require_armed: false maps all the time (each flight end still starts
-new files): for the bench, with no firmware connected.
-
-The SLAM tracks the drone from ground features alone, with the parent's platform tags as
-the only fixed reference (SLAM_README.md). Every SlamParams field is also a ROS parameter.
-
-Subscribes
-    <image_topic>        sensor_msgs/CompressedImage (Image if not `compressed`)
-    <camera_info_topic>  sensor_msgs/CameraInfo (unless calibration_file is set)
-    /<drone>/position    geometry_msgs/Vector3 (N, E, Up): starts the map and checks its scale
-    /<drone>/attitude    geometry_msgs/Vector3 (roll, pitch, yaw): gravity for the map's tilt
-    /<drone>/state       std_msgs/String: disarmed, armed, mission, ... (the flights)
-
-Publishes (local frame "<drone>/local": x = North, y = East, z = Up)
-    /gcs/vision/<drone>/slam/pose   PoseStamped   drone (flight controller) position and
-                                                  attitude (NED <- FRD quaternion), stamped
-                                                  with the image's capture time
-    /gcs/vision/<drone>/slam/path   nav_msgs/Path
-    /gcs/vision/<drone>/slam/map    PointCloud2   landmarks, once a second
-    /gcs/vision/<drone>/slam/state  String        idle, waiting, tracking or lost
-    /gcs/vision/<drone>/slam/saved  String        the mosaic written at each flight's end
-    /gcs/vision/<drone>/slam/debug  Image         features (grey), tracked (green), new (blue),
-                                                  tags; if publish_debug_image
-    /gcs/vision/<drone>/slam/mosaic Image         this flight's mosaic, north up, once a
-                                                  second while something watches it
-    /gcs/<drone>/vision             PoseStamped   the pose again, rate-limited, for the drone's
-                                                  firmware to forward to PX4 (forward_to_px4)
-"""
-
 import math
 import os
 import signal
@@ -69,6 +24,7 @@ from opossum_gcs.geometry import CameraToLocal, camera_mount, rotation_to_quater
 from opossum_gcs.ground_slam import GroundSlam, SlamParams
 from opossum_gcs.mosaic import GroundMosaic
 from opossum_gcs.slam_files import MosaicWriter, flight_name, log_name
+from opossum_gcs.slam_flight import SlamFlight
 
 # Newest frame only: if a frame takes longer than the frame period, skip ahead.
 LATEST = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST, depth=1)
@@ -77,7 +33,7 @@ LATEST = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPo
 FLYING_STATES = ['armed', 'mission', 'returning_home', 'landing']
 
 
-class SlamNode(Node):
+class SlamNode(SlamFlight, Node):
 
     def __init__(self):
         super().__init__('slam')
@@ -204,15 +160,6 @@ class SlamNode(Node):
         else:
             self.start_flight('mapping all the time (require_armed is false)')
 
-    def _log(self, level, text):
-        getattr(self.get_logger(), level)(text)
-        self.event('log', level=level, text=text)
-
-    def event(self, kind, **fields):
-        log = self.flight_log
-        if log is not None:
-            log.event(kind, **fields)
-
     # ---------------------------------------------------------------- inputs
 
     def on_info(self, msg):
@@ -300,23 +247,6 @@ class SlamNode(Node):
         self.get_logger().info(f'New flight ({why}): new map, mosaic will be {self.flight["base"]}.png')
         self.set_state('waiting')
 
-    def end_flight(self, why):
-        flight, self.flight = self.flight, None
-        if flight is None:
-            return
-        duration = time.monotonic() - flight['start_mono']
-        if self.mosaic is None or not self.mosaic.frames:
-            self.get_logger().warn(f'Flight over ({why}, {duration:.0f} s): nothing mapped, no mosaic saved. '
-                                   f'SLAM never tracked above mosaic_min_height ({self.mosaic_min_height} m)')
-        else:
-            self.writer.wait()                   # an autosave may still be writing
-            self.writer.save(flight['base'], self.mosaic, self.trail(), self.here, self.meta(flight, why))
-            self.saved_pub.publish(String(data=flight['base'] + '.png'))
-            self.get_logger().info(f'Flight over ({why}, {duration:.0f} s): saving {flight["base"]}.png')
-        self.close_log(why, duration)
-        self.slam = self.mosaic = None
-        self.set_state('idle')
-
     def meta(self, flight, ended):
         meta = {
             'drone': self.drone,
@@ -331,16 +261,6 @@ class SlamNode(Node):
         if anchor is not None:
             meta['platform_north_east_m'] = [round(float(v), 3) for v in np.asarray(anchor[1])[:2]]
         return meta
-
-    def trail(self):
-        return [(ps.pose.position.x, ps.pose.position.y) for ps in self.path.poses]
-
-    def set_state(self, state):
-        if state != self.last_state:
-            self.state_pub.publish(String(data=state))
-            self.get_logger().info(f'SLAM {state}')
-            self.event('slam_state', state=state)
-            self.last_state = state
 
     # ----------------------------------------------------------- debug log
 
@@ -357,20 +277,6 @@ class SlamNode(Node):
         self.flight_log.meta(self.log_meta())
         self.flight_log.event('flight_start', why=why, drone_state=self.drone_state)
         self.get_logger().info(f'Debug log: {directory}')
-
-    def close_log(self, why, duration):
-        log, self.flight_log = self.flight_log, None
-        if log is None:
-            return
-        log.event('flight_end', why=why, seconds=round(duration, 1),
-                  mosaic_frames=self.mosaic.frames if self.mosaic is not None else 0,
-                  restarts=self.slam.resets if self.slam is not None else 0)
-        if self.slam is not None and len(self.slam.pts):
-            log.save_map(points=self.slam.pts, descriptors=self.slam.desc, keyframe=self.slam.kf_of,
-                         seen=self.slam.seen, found=self.slam.found)
-        log.close()
-        self.get_logger().info(f'Debug log closed: {log.frames} frames, {log.images_written} images '
-                               f'({log.bytes / 1e6:.0f} MB), {log.images_dropped} dropped')
 
     def log_meta(self):
         return {
@@ -575,16 +481,6 @@ class SlamNode(Node):
             text += f'  h {-res.c[2]:.2f} m'
         cv2.putText(img, text, (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2)
         self.debug_pub.publish(self.bridge.cv2_to_imgmsg(img, encoding='bgr8'))
-
-    def finish(self):
-        """Shutting down: save a flight in progress and its log, and let any write finish."""
-        if self.flight is not None and self.mosaic is not None and self.mosaic.frames:
-            self.writer.wait()
-            self.writer.save(self.flight['base'], self.mosaic, self.trail(), self.here,
-                             self.meta(self.flight, 'node stopped mid-flight'), background=False)
-        if self.flight is not None:
-            self.close_log('node stopped mid-flight', time.monotonic() - self.flight['start_mono'])
-        self.writer.wait()
 
 
 def main():

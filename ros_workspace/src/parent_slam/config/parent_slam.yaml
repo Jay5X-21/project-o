@@ -25,7 +25,7 @@ parent_slam:
     mosaic_min_height: 0.5      # m: frames from lower (takeoff, landing) are not painted
     autosave_period: 30.0       # s: rewrite this flight's files while flying (0.0 = only at disarm)
 
-    # Debug log per flight: <log_dir>/flight_<takeoff time>/ (see flight_log.py, replay.py).
+    # Debug log per flight: <log_dir>/flight_<takeoff time>/ (see opossum_gcs/flight_log.py).
     # About 3 MB per second of flight with images.
     log_dir: ~/opossum_logs     # '' = no log
     log_images: true            # every processed camera frame, lossless; false = text only

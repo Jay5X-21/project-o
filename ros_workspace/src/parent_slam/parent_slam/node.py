@@ -17,10 +17,9 @@ battery loses at most that much. Stopping the node (Ctrl-C) mid-flight saves too
 While disarmed it does nothing (require_armed: false maps all the time instead, for
 carrying it around by hand; then each disarm still starts a new file).
 
-Each flight also writes a debug log to <log_dir>/flight_<takeoff time>/ (flight_log.py):
+Each flight also writes a debug log to <log_dir>/flight_<takeoff time>/ (opossum_gcs/flight_log.py):
 every frame the SLAM processed (lossless), the MAVROS pose and prior it was given, its
-result and timing, all MAVROS poses and state changes, events and the final map. Replay it
-on a laptop, no ROS: ros2 run parent_slam replay <that folder> (replay.py).
+result and timing, all MAVROS poses and state changes, events and the final map.
 
 Subscribes (MAVROS in mavros_namespace: /mavros on our Jetson, '' if it runs at the root)
     <image_topic>                      sensor_msgs/Image (or CompressedImage if `compressed`)
@@ -42,7 +41,6 @@ import math
 import os
 import signal
 import socket
-import subprocess
 import sys
 import time
 from dataclasses import asdict, fields
@@ -60,10 +58,11 @@ from std_msgs.msg import String
 
 from opossum_gcs.geometry import camera_mount, rotation_to_quaternion
 from opossum_gcs.ground_slam import GroundSlam, SlamParams
+from opossum_gcs.flight_log import FlightLog, as_list, git_commit
 from opossum_gcs.mosaic import GroundMosaic
-from parent_slam.core import (MosaicWriter, body_from_camera, camera_prior, flight_name, heading,
-                              intrinsics, to_gray)
-from parent_slam.flight_log import FlightLog, as_list
+from opossum_gcs.slam_files import MosaicWriter, flight_name, log_name
+from opossum_gcs.slam_flight import SlamFlight
+from parent_slam.core import body_from_camera, camera_prior, heading, intrinsics, to_gray
 
 try:
     from geographic_msgs.msg import GeoPointStamped
@@ -74,7 +73,7 @@ except ImportError:                 # only for the origin in the .json
 LATEST = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST, depth=1)
 
 
-class ParentSlam(Node):
+class ParentSlam(SlamFlight, Node):
 
     def __init__(self):
         super().__init__('parent_slam')
@@ -160,15 +159,6 @@ class ParentSlam(Node):
         else:
             self.start_flight('require_armed is false: mapping now')
 
-    def _log(self, level, text):
-        getattr(self.get_logger(), level)(text)
-        self.event('log', level=level, text=text)
-
-    def event(self, kind, **fields):
-        log = self.flight_log
-        if log is not None:
-            log.event(kind, **fields)
-
     # ---------------------------------------------------------------- inputs
 
     def on_info(self, msg):
@@ -232,30 +222,12 @@ class ParentSlam(Node):
         self.get_logger().info(f'New flight ({why}): new map, mosaic will be {self.flight["base"]}.png')
         self.set_state('waiting')
 
-    def end_flight(self, why):
-        flight, self.flight = self.flight, None
-        if flight is None:
-            return
-        duration = time.monotonic() - flight['start_mono']
-        if self.mosaic is None or not self.mosaic.frames:
-            self.get_logger().warn(f'Flight over ({why}, {duration:.0f} s): nothing mapped, no mosaic saved. '
-                                   f'SLAM never tracked above mosaic_min_height ({self.mosaic_min_height} m)')
-        else:
-            self.writer.wait()                   # an autosave may still be writing
-            self.writer.save(flight['base'], self.mosaic, self.trail(), self.here, self.meta(flight, why))
-            self.saved_pub.publish(String(data=flight['base'] + '.png'))
-            self.get_logger().info(f'Flight over ({why}, {duration:.0f} s): saving {flight["base"]}.png')
-        self.close_log(why, duration)
-        self.slam = self.mosaic = None
-        self.set_state('idle')
-
     # ----------------------------------------------------------- debug log
 
     def open_log(self, why):
         if not self.log_dir:
             return
-        stem = os.path.basename(self.flight['base']).replace('mosaic_', 'flight_', 1)
-        directory = os.path.join(self.log_dir, stem)
+        directory = os.path.join(self.log_dir, log_name(self.flight['base']))
         try:
             self.flight_log = FlightLog(directory, self.log_images, self.log_max_mb, log=self._log)
         except OSError as e:
@@ -265,20 +237,6 @@ class ParentSlam(Node):
         self.flight_log.meta(self.log_meta())
         self.flight_log.event('flight_start', why=why)
         self.get_logger().info(f'Debug log: {directory}')
-
-    def close_log(self, why, duration):
-        log, self.flight_log = self.flight_log, None
-        if log is None:
-            return
-        log.event('flight_end', why=why, seconds=round(duration, 1),
-                  mosaic_frames=self.mosaic.frames if self.mosaic is not None else 0,
-                  restarts=self.slam.resets if self.slam is not None else 0)
-        if self.slam is not None and len(self.slam.pts):
-            log.save_map(points=self.slam.pts, descriptors=self.slam.desc, keyframe=self.slam.kf_of,
-                         seen=self.slam.seen, found=self.slam.found)
-        log.close()
-        self.get_logger().info(f'Debug log closed: {log.frames} frames, {log.images_written} images '
-                               f'({log.bytes / 1e6:.0f} MB), {log.images_dropped} dropped')
 
     def log_meta(self):
         return {
@@ -308,16 +266,6 @@ class ParentSlam(Node):
         if self.origin is not None:
             meta['local_origin_lat_lon_alt'] = list(self.origin)
         return meta
-
-    def trail(self):
-        return [(ps.pose.position.x, ps.pose.position.y) for ps in self.path.poses]
-
-    def set_state(self, state):
-        if state != self.last_state:
-            self.state_pub.publish(String(data=state))
-            self.get_logger().info(f'SLAM {state}')
-            self.event('slam_state', state=state)
-            self.last_state = state
 
     # ------------------------------------------------------------ processing
 
@@ -458,27 +406,6 @@ class ParentSlam(Node):
             text += f'  h {-res.c[2]:.2f} m'
         cv2.putText(img, text, (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 255), 2)
         self.debug_pub.publish(self.jpeg(img, 70))
-
-    def finish(self):
-        """Shutting down: save a flight in progress and its log, and let any write finish."""
-        if self.flight is not None and self.mosaic is not None and self.mosaic.frames:
-            self.writer.wait()
-            self.writer.save(self.flight['base'], self.mosaic, self.trail(), self.here,
-                             self.meta(self.flight, 'node stopped mid-flight'), background=False)
-        if self.flight is not None:
-            self.close_log('node stopped mid-flight', time.monotonic() - self.flight['start_mono'])
-        self.writer.wait()
-
-
-def git_commit():
-    """The repo's commit this code came from, if it can tell (for the debug log)."""
-    try:
-        here = os.path.dirname(os.path.abspath(__file__))
-        out = subprocess.run(['git', '-C', here, 'rev-parse', '--short', 'HEAD'],
-                             capture_output=True, text=True, timeout=2.0)
-        return out.stdout.strip() or None
-    except Exception:
-        return None
 
 
 def main():
